@@ -1,0 +1,120 @@
+name: Build proot binaries for Android (no Termux app needed)
+
+# Ini berjalan di server GitHub (internet penuh), bukan di HP atau di
+# lingkungan kerja asisten AI yang jaringannya dibatasi. Tugasnya: ambil
+# biner proot + libtalloc resmi dari repo paket Termux untuk tiap
+# arsitektur Android, lalu taruh sebagai app/src/main/jniLibs/<abi>/*.so
+# dan commit balik ke branch ini.
+#
+# CATATAN PEMASANGAN: file ini HARUS dipindah manual ke
+# .github/workflows/build-proot.yml agar dikenali GitHub Actions.
+# Token/integrasi yang menulis repo ini tidak diizinkan menyentuh folder
+# .github/workflows secara langsung (pembatasan keamanan GitHub), jadi
+# langkah pemindahan ini perlu dilakukan oleh pemilik repo:
+#   1. Buka repo di web GitHub atau clone lokal.
+#   2. mkdir -p .github/workflows
+#   3. git mv ci/build-proot.yml .github/workflows/build-proot.yml
+#   4. commit & push.
+# Setelah itu baru muncul di tab Actions dan bisa dijalankan manual.
+#
+# Jalankan manual dari tab Actions → "Build proot binaries..." → Run workflow.
+
+on:
+  workflow_dispatch: {}
+
+jobs:
+  fetch-proot:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Unduh & ekstrak proot + libtalloc per arsitektur
+        run: |
+          set -euo pipefail
+          BASE="https://packages.termux.dev/apt/termux-main"
+
+          declare -A ABI_MAP=( ["aarch64"]="arm64-v8a" ["arm"]="armeabi-v7a" )
+
+          for TARCH in aarch64 arm; do
+            ABI="${ABI_MAP[$TARCH]}"
+            WORK="work-$TARCH"
+            mkdir -p "$WORK"
+            cd "$WORK"
+
+            echo "== Arsitektur Termux: $TARCH -> ABI Android: $ABI =="
+
+            # Ambil index Packages untuk arsitektur ini, cari nama file .deb
+            # terbaru untuk paket proot dan libtalloc tanpa hardcode versi.
+            curl -fsSL "$BASE/dists/stable/main/binary-$TARCH/Packages" -o Packages
+
+            get_deb_path () {
+              local pkg="$1"
+              awk -v pkg="$pkg" '
+                /^Package: / { current=$2 }
+                current==pkg && /^Filename: / { print $2; exit }
+              ' Packages
+            }
+
+            PROOT_PATH=$(get_deb_path "proot")
+            TALLOC_PATH=$(get_deb_path "libtalloc")
+
+            if [ -z "$PROOT_PATH" ] || [ -z "$TALLOC_PATH" ]; then
+              echo "Gagal menemukan path .deb untuk proot/libtalloc di arsitektur $TARCH" >&2
+              exit 1
+            fi
+
+            curl -fsSL "$BASE/$PROOT_PATH" -o proot.deb
+            curl -fsSL "$BASE/$TALLOC_PATH" -o libtalloc.deb
+
+            for DEB in proot.deb libtalloc.deb; do
+              NAME="${DEB%.deb}"
+              mkdir -p "$NAME"
+              ar x "$DEB" --output "$NAME"
+              # data.tar bisa .xz, .gz, atau .zst tergantung versi dpkg-deb
+              if [ -f "$NAME/data.tar.xz" ]; then
+                tar -xJf "$NAME/data.tar.xz" -C "$NAME"
+              elif [ -f "$NAME/data.tar.gz" ]; then
+                tar -xzf "$NAME/data.tar.gz" -C "$NAME"
+              elif [ -f "$NAME/data.tar.zst" ]; then
+                tar --zstd -xf "$NAME/data.tar.zst" -C "$NAME"
+              else
+                echo "Format data.tar tidak dikenali untuk $DEB" >&2
+                exit 1
+              fi
+            done
+
+            TERMUX_PREFIX="usr"
+            mkdir -p "../out/$ABI"
+
+            PROOT_BIN=$(find "proot/data/data/com.termux/files/$TERMUX_PREFIX/bin" -maxdepth 1 -type f -name proot)
+            cp "$PROOT_BIN" "../out/$ABI/libproot.so"
+
+            TALLOC_LIB=$(find "libtalloc/data/data/com.termux/files/$TERMUX_PREFIX/lib" -maxdepth 1 -type f -name 'libtalloc.so*' | head -n1)
+            cp "$TALLOC_LIB" "../out/$ABI/libtalloc.so"
+
+            chmod 755 "../out/$ABI/libproot.so" "../out/$ABI/libtalloc.so"
+            cd ..
+          done
+
+      - name: Salin ke app/src/main/jniLibs
+        run: |
+          set -euo pipefail
+          for ABI in arm64-v8a armeabi-v7a; do
+            mkdir -p "app/src/main/jniLibs/$ABI"
+            cp "out/$ABI/libproot.so" "app/src/main/jniLibs/$ABI/libproot.so"
+            cp "out/$ABI/libtalloc.so" "app/src/main/jniLibs/$ABI/libtalloc.so"
+          done
+
+      - name: Commit biner ke branch ini
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add app/src/main/jniLibs
+          if git diff --cached --quiet; then
+            echo "Tidak ada perubahan biner proot/libtalloc."
+            exit 0
+          fi
+          git commit -m "ci: perbarui biner proot+libtalloc hasil fetch otomatis dari repo Termux"
+          git push origin HEAD:${{ github.ref_name }}
