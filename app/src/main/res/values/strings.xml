@@ -1,0 +1,24 @@
+<resources>
+    <string name="app_name">TermKit</string>
+    <string name="nav_desktop">Desktop</string>
+    <string name="nav_terminal">Terminal</string>
+    <string name="nav_software">Aplikasi</string>
+    <string name="nav_bridge">Koneksi</string>
+    <string name="nav_settings">Setelan</string>
+    <string name="cd_new_session">Buat sesi terminal baru</string>
+    <string name="cd_close_session">Tutup sesi terminal</string>
+    <string name="cd_clear_terminal">Bersihkan layar terminal</string>
+    <string name="cd_copy_output">Salin output terminal</string>
+    <string name="cd_share_output">Bagikan output terminal</string>
+    <string name="cd_stop_process">Hentikan proses</string>
+    <string name="cd_run_command">Jalankan perintah</string>
+    <string name="cd_open_external">Buka tautan di browser</string>
+    <string name="cd_back">Kembali</string>
+    <string name="cd_search">Cari</string>
+    <string name="cd_clear_search">Hapus pencarian</string>
+    <string name="cd_add_snippet">Tambah cuplikan perintah</string>
+    <string name="cd_delete_snippet">Hapus cuplikan perintah</string>
+    <string name="cd_run_snippet">Jalankan cuplikan di terminal</string>
+    <string name="cd_download_file">Unduh file ke folder Downloads</string>
+    <string name="cd_send_termux">Kirim perintah ke Termux</string>
+</resources>
