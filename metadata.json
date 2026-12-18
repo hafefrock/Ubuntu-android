@@ -1,6 +1,6 @@
 {
-  "name": "TermKit",
-  "description": "Terminal Android modern bergaya Termux dengan sinkronisasi paket dan pengecekan pembaruan resmi Termux secara real-time.",
+  "name": "Ubuntu Mobile",
+  "description": "Desktop Linux ala Windows 11 dan mode Mobile di Android dengan mesin Ubuntu asli (Termux/proot-distro) dan Layar GUI tertanam.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

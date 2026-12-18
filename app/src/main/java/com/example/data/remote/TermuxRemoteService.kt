@@ -35,7 +35,7 @@ class TermuxRemoteService {
         .writeTimeout(15, TimeUnit.SECONDS)
         .addInterceptor { chain ->
             val request = chain.request().newBuilder()
-                .header("User-Agent", "TermKit-Android/1.0")
+                .header("User-Agent", "UbuntuMobile-Android/1.0")
                 .build()
             chain.proceed(request)
         }

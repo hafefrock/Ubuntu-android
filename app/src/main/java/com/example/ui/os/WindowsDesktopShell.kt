@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -33,14 +32,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BatteryFull
+import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -52,6 +55,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.layout.ContentScale
@@ -67,6 +71,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
 import com.example.terminal.BridgeResult
 import com.example.terminal.TermuxBridge
@@ -79,6 +86,10 @@ import kotlin.math.roundToInt
 @Composable
 fun WindowsDesktopShell(
     activeDistro: String,
+    installedUbuntuApps: List<InstalledUbuntuApp> = emptyList(),
+    openGuiDesktopNonce: Int = 0,
+    onLaunchUbuntuApp: (InstalledUbuntuApp) -> BridgeResult = { BridgeResult.Error("Belum terhubung") },
+    onUpdateOs: () -> Unit = {},
     onSwitchToMobile: () -> Unit,
     onRunInTerminal: (String) -> Unit,
     onPowerOff: () -> Unit = {},
@@ -86,15 +97,24 @@ fun WindowsDesktopShell(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val density = LocalDensity.current
 
     var windows by remember { mutableStateOf<List<OsWindowState>>(emptyList()) }
     var nextZOrder by remember { mutableIntStateOf(1) }
     var startMenuOpen by remember { mutableStateOf(false) }
 
-    val termuxStatus = remember { TermuxBridge.getStatus(context) }
+    var termuxStatus by remember { mutableStateOf(TermuxBridge.getStatus(context)) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                termuxStatus = TermuxBridge.getStatus(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
-    // Live clock, date, and real Android battery level
     var currentTimeMs by remember { mutableStateOf(System.currentTimeMillis()) }
     var batteryPct by remember { mutableIntStateOf(readBatteryPercent(context)) }
     LaunchedEffect(Unit) {
@@ -104,10 +124,10 @@ fun WindowsDesktopShell(
             delay(15_000L)
         }
     }
-    val timeText = remember(currentTimeMs) {
+    val clockTime = remember(currentTimeMs) {
         SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(currentTimeMs))
     }
-    val dateText = remember(currentTimeMs) {
+    val clockDate = remember(currentTimeMs) {
         SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(Date(currentTimeMs))
     }
 
@@ -157,6 +177,25 @@ fun WindowsDesktopShell(
         startMenuOpen = false
     }
 
+    LaunchedEffect(openGuiDesktopNonce) {
+        if (openGuiDesktopNonce > 0) {
+            openOrFocusApp(OsAppId.GUI_DESKTOP)
+            startMenuOpen = false
+        }
+    }
+
+    val launchUbuntuPkg: (InstalledUbuntuApp) -> Unit = { pkg ->
+        when (val res = onLaunchUbuntuApp(pkg)) {
+            is BridgeResult.Success -> Toast.makeText(
+                context,
+                if (pkg.isGui) "Membuka ${pkg.name} di Layar GUI…" else "Membuka ${pkg.name} di Termux…",
+                Toast.LENGTH_SHORT
+            ).show()
+            is BridgeResult.NeedsSetup -> Toast.makeText(context, res.message, Toast.LENGTH_LONG).show()
+            is BridgeResult.Error -> Toast.makeText(context, res.message, Toast.LENGTH_SHORT).show()
+        }
+    }
+
     val topVisibleAppId = remember(windows) {
         windows.filterNot { it.isMinimized }.maxByOrNull { it.zOrder }?.appId
     }
@@ -177,16 +216,25 @@ fun WindowsDesktopShell(
     }
 
     Box(modifier = modifier.fillMaxSize().background(UbuntuBrandColors.AubergineDeep)) {
-        // Windows 11 Dark Bloom × Ubuntu wallpaper
+        // Wallpaper with gentle dark vignette for crisp icon contrast
         Image(
             painter = painterResource(id = R.drawable.win_ubuntu_wallpaper_1797613303201),
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize()
         )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(Color(0x28000000), Color(0x14000000), Color(0x45000000))
+                    )
+                )
+        )
 
         Column(modifier = Modifier.fillMaxSize()) {
-            // Desktop Workspace Area
+            // Desktop workspace area
             BoxWithConstraints(
                 modifier = Modifier
                     .weight(1f)
@@ -198,16 +246,20 @@ fun WindowsDesktopShell(
                 val maxDragXPx = with(density) { (desktopWidthDp - 120.dp).coerceAtLeast(40.dp).toPx() }
                 val maxDragYPx = with(density) { (desktopHeightDp - 72.dp).coerceAtLeast(40.dp).toPx() }
 
-                // Classic compact left desktop shortcuts
+                // Left column: core OS shortcuts (including Layar GUI Ubuntu!)
                 Column(
                     modifier = Modifier
                         .align(Alignment.TopStart)
-                        .padding(start = 8.dp, top = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                        .padding(start = 10.dp, top = 10.dp, bottom = 10.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     OsAppId.entries.filter { it.showOnDesktop }.forEach { app ->
                         DesktopShortcutIcon(
-                            app = app,
+                            label = app.shortLabel,
+                            icon = app.icon,
+                            tint = app.tint,
+                            tag = "desktop_icon_${app.name.lowercase()}",
                             onClick = {
                                 startMenuOpen = false
                                 openOrFocusApp(app)
@@ -216,12 +268,37 @@ fun WindowsDesktopShell(
                     }
                 }
 
+                // Right column: installed real Ubuntu packages
+                if (installedUbuntuApps.isNotEmpty()) {
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(end = 10.dp, top = 10.dp, bottom = 10.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalAlignment = Alignment.End
+                    ) {
+                        installedUbuntuApps.forEach { pkg ->
+                            DesktopShortcutIcon(
+                                label = pkg.name,
+                                icon = CuratedUbuntuApps.iconFor(pkg),
+                                tint = CuratedUbuntuApps.tintFor(pkg),
+                                tag = "desktop_ubuntu_app_${pkg.id}",
+                                onClick = {
+                                    startMenuOpen = false
+                                    launchUbuntuPkg(pkg)
+                                }
+                            )
+                        }
+                    }
+                }
+
                 // Floating / Maximized Windows sorted by zOrder
                 val visibleWindows = remember(windows) {
                     windows.filterNot { it.isMinimized }.sortedBy { it.zOrder }
                 }
-                val defaultWinWidth = min(desktopWidthDp * 0.86f, 760.dp).coerceAtLeast(280.dp)
-                val defaultWinHeight = min(desktopHeightDp * 0.88f, 440.dp).coerceAtLeast(220.dp)
+                val defaultWinWidth = min(desktopWidthDp * 0.88f, 780.dp).coerceAtLeast(260.dp)
+                val defaultWinHeight = min(desktopHeightDp * 0.88f, 440.dp).coerceAtLeast(210.dp)
                 val baseXPx = with(density) { ((desktopWidthDp - defaultWinWidth) / 2f).coerceAtLeast(0.dp).toPx() }
                 val baseYPx = with(density) { ((desktopHeightDp - defaultWinHeight) / 2f).coerceAtLeast(0.dp).toPx() }
 
@@ -291,11 +368,11 @@ fun WindowsDesktopShell(
                     )
                 }
 
-                // Windows 11-style Centered Start Menu above taskbar
+                // Classic Windows 11 Start Menu rising from bottom center
                 androidx.compose.animation.AnimatedVisibility(
                     visible = startMenuOpen,
-                    enter = fadeIn() + slideInVertically(initialOffsetY = { it / 6 }),
-                    exit = fadeOut() + slideOutVertically(targetOffsetY = { it / 6 }),
+                    enter = fadeIn() + slideInVertically(initialOffsetY = { it / 8 }),
+                    exit = fadeOut() + slideOutVertically(targetOffsetY = { it / 8 }),
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .padding(horizontal = 12.dp, vertical = 10.dp)
@@ -304,8 +381,11 @@ fun WindowsDesktopShell(
                         activeDistro = activeDistro,
                         isTermuxInstalled = termuxStatus.isInstalled,
                         openWindowCount = windows.size,
+                        installedUbuntuApps = installedUbuntuApps,
                         onOpenApp = openOrFocusApp,
+                        onLaunchUbuntuApp = launchUbuntuPkg,
                         onRunUbuntuCommand = runUbuntuCommand,
+                        onUpdateOs = onUpdateOs,
                         onCloseAllWindows = { windows = emptyList() },
                         onSwitchToMobile = onSwitchToMobile,
                         onOpenTermux = {
@@ -320,188 +400,194 @@ fun WindowsDesktopShell(
                 }
             }
 
-            // Windows 11 Centered Taskbar (Acrylic dark charcoal)
-            Column(
+            // Classic Windows 11 Bottom Centered Taskbar
+            HorizontalDivider(thickness = 1.dp, color = UbuntuBrandColors.Hairline)
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(UbuntuBrandColors.TaskbarGlass)
                     .navigationBarsPadding()
+                    .padding(horizontal = 8.dp)
             ) {
-                HorizontalDivider(color = UbuntuBrandColors.Hairline)
-                Box(
+                // Left compact Ubuntu engine indicator
+                Row(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .padding(horizontal = 6.dp)
+                        .align(Alignment.CenterStart)
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable {
+                            startMenuOpen = false
+                            openOrFocusApp(OsAppId.CONNECTION)
+                        }
+                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                        .testTag("taskbar_termux_status"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    // Left compact badge ("Ubuntu")
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(if (termuxStatus.isInstalled) Color(0xFF6CCB5F) else Color(0xFFFCE100))
+                    )
                     Text(
-                        text = "Ubuntu",
+                        text = activeDistro.replaceFirstChar { it.uppercase() },
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium,
-                        color = Color(0xFFB5B5B5),
-                        modifier = Modifier
-                            .align(Alignment.CenterStart)
-                            .padding(start = 6.dp)
+                        color = Color(0xFFE0E0E0),
+                        maxLines = 1
                     )
+                }
 
-                    // Center: Windows 11 4-square Start emblem + pinned/open app icons
-                    Row(
+                // Centered Windows 11 Start button + Pinned apps + Installed Ubuntu apps
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(horizontal = 84.dp)
+                        .horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    // 4-Square Windows 11 Start Logo
+                    Box(
                         modifier = Modifier
-                            .align(Alignment.Center)
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(if (startMenuOpen) Color(0x28FFFFFF) else Color.Transparent)
+                            .clickable { startMenuOpen = !startMenuOpen }
+                            .testTag("taskbar_start_btn"),
+                        contentAlignment = Alignment.Center
                     ) {
-                        // Windows 11-inspired crisp 4-tile Start Button
+                        WindowsStartLogo()
+                    }
+
+                    OsAppId.entries.filter { it.pinnedOnTaskbar }.forEach { app ->
+                        val winState = windows.firstOrNull { it.appId == app }
+                        val isOpen = winState != null
+                        val isActive = isOpen && !winState.isMinimized && topVisibleAppId == app
                         Box(
                             modifier = Modifier
                                 .size(48.dp)
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(
-                                    if (startMenuOpen) UbuntuBrandColors.SelectedFill
-                                    else Color.Transparent
-                                )
-                                .clickable { startMenuOpen = !startMenuOpen }
-                                .testTag("taskbar_start_btn"),
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(if (isActive) Color(0x22FFFFFF) else Color.Transparent)
+                                .clickable { toggleTaskbarApp(app) }
+                                .testTag("taskbar_app_${app.name.lowercase()}"),
                             contentAlignment = Alignment.Center
                         ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Box(Modifier.size(8.dp).background(UbuntuBrandColors.Orange, RoundedCornerShape(1.dp)))
-                                    Box(Modifier.size(8.dp).background(UbuntuBrandColors.WinBlue, RoundedCornerShape(1.dp)))
-                                }
-                                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Box(Modifier.size(8.dp).background(UbuntuBrandColors.WinBlue.copy(alpha = 0.85f), RoundedCornerShape(1.dp)))
-                                    Box(Modifier.size(8.dp).background(UbuntuBrandColors.Orange.copy(alpha = 0.85f), RoundedCornerShape(1.dp)))
-                                }
-                            }
-                        }
-
-                        OsAppId.entries.filter { it.pinnedOnTaskbar }.forEach { app ->
-                            val winState = windows.firstOrNull { it.appId == app }
-                            val isOpen = winState != null
-                            val isFocused = topVisibleAppId == app
-                            val isMinimized = winState?.isMinimized == true
-
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(
-                                        when {
-                                            isFocused -> UbuntuBrandColors.SelectedFill
-                                            isOpen -> UbuntuBrandColors.HoverFill
-                                            else -> Color.Transparent
-                                        }
-                                    )
-                                    .clickable { toggleTaskbarApp(app) }
-                                    .testTag("taskbar_app_${app.name.lowercase()}"),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = app.icon,
-                                    contentDescription = app.title,
-                                    tint = if (isMinimized) app.tint.copy(alpha = 0.6f) else app.tint,
-                                    modifier = Modifier.size(20.dp)
+                            Icon(
+                                imageVector = app.icon,
+                                contentDescription = app.title,
+                                tint = app.tint,
+                                modifier = Modifier.size(21.dp)
+                            )
+                            if (isOpen) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .padding(bottom = 5.dp)
+                                        .width(if (isActive) 16.dp else 6.dp)
+                                        .height(3.dp)
+                                        .clip(RoundedCornerShape(50))
+                                        .background(if (isActive) UbuntuBrandColors.WinBlue else Color(0xFF9C9C9C))
                                 )
-                                if (isOpen) {
-                                    Box(
-                                        modifier = Modifier
-                                            .align(Alignment.BottomCenter)
-                                            .padding(bottom = 4.dp)
-                                            .width(if (isFocused) 16.dp else 6.dp)
-                                            .height(2.5.dp)
-                                            .clip(CircleShape)
-                                            .background(
-                                                if (isFocused) UbuntuBrandColors.Orange
-                                                else Color(0x99FFFFFF)
-                                            )
-                                    )
-                                }
                             }
                         }
                     }
 
-                    // Right System Tray: HP toggle, Termux/Net, real Battery %, 2-line Clock/Date
-                    Row(
-                        modifier = Modifier.align(Alignment.CenterEnd),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .clip(RoundedCornerShape(4.dp))
-                                .clickable { onSwitchToMobile() }
-                                .padding(horizontal = 8.dp)
-                                .testTag("taskbar_mode_toggle"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Smartphone,
-                                contentDescription = "Beralih ke Mode Mobile",
-                                tint = Color(0xFFDCDCDC),
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-
-                        Row(
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .clip(RoundedCornerShape(4.dp))
-                                .clickable { openOrFocusApp(OsAppId.CONNECTION) }
-                                .padding(horizontal = 6.dp)
-                                .testTag("taskbar_termux_status"),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
+                    if (installedUbuntuApps.isNotEmpty()) {
+                        VerticalDivider(
+                            color = UbuntuBrandColors.Hairline,
+                            modifier = Modifier.height(22.dp).padding(horizontal = 2.dp)
+                        )
+                        installedUbuntuApps.take(5).forEach { pkg ->
                             Box(
                                 modifier = Modifier
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        if (termuxStatus.isInstalled) Color(0xFF6CCB5F)
-                                        else Color(0xFFFCE100)
-                                    )
-                            )
-                            Icon(
-                                imageVector = Icons.Rounded.Wifi,
-                                contentDescription = "Koneksi Termux",
-                                tint = Color(0xFFDCDCDC),
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Icon(
-                                imageVector = Icons.Rounded.BatteryFull,
-                                contentDescription = "Baterai $batteryPct%",
-                                tint = Color(0xFFDCDCDC),
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = "$batteryPct%",
-                                fontSize = 10.sp,
-                                color = Color(0xFFDCDCDC)
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Column(
-                                horizontalAlignment = Alignment.End,
-                                verticalArrangement = Arrangement.Center
+                                    .size(48.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable {
+                                        startMenuOpen = false
+                                        launchUbuntuPkg(pkg)
+                                    }
+                                    .testTag("taskbar_ubuntu_app_${pkg.id}"),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Text(
-                                    text = timeText,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = Color(0xFFF3F3F3),
-                                    lineHeight = 12.sp
-                                )
-                                Text(
-                                    text = dateText,
-                                    fontSize = 9.sp,
-                                    color = Color(0xFFB5B5B5),
-                                    lineHeight = 11.sp
+                                Icon(
+                                    imageVector = CuratedUbuntuApps.iconFor(pkg),
+                                    contentDescription = pkg.name,
+                                    tint = CuratedUbuntuApps.tintFor(pkg),
+                                    modifier = Modifier.size(19.dp)
                                 )
                             }
                         }
+                    }
+                }
+
+                // Right Windows 11 system tray
+                Row(
+                    modifier = Modifier.align(Alignment.CenterEnd),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable { onSwitchToMobile() }
+                            .testTag("taskbar_mode_toggle"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Smartphone,
+                            contentDescription = "Beralih ke Mode Mobile",
+                            tint = Color(0xFFE0E0E0),
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Rounded.Wifi,
+                        contentDescription = "Jaringan",
+                        tint = Color(0xFFE0E0E0),
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Icon(
+                        imageVector = Icons.Rounded.BatteryFull,
+                        contentDescription = "Baterai $batteryPct%",
+                        tint = Color(0xFFE0E0E0),
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Column(
+                        horizontalAlignment = Alignment.End,
+                        modifier = Modifier.padding(end = 2.dp)
+                    ) {
+                        Text(
+                            text = clockTime,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Color(0xFFF3F3F3),
+                            lineHeight = 12.sp
+                        )
+                        Text(
+                            text = clockDate,
+                            fontSize = 9.sp,
+                            color = Color(0xFFB5B5B5),
+                            lineHeight = 11.sp
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable { onPowerOff() }
+                            .testTag("taskbar_power_btn"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PowerSettingsNew,
+                            contentDescription = "Kembali ke layar power",
+                            tint = Color(0xFFE0E0E0),
+                            modifier = Modifier.size(16.dp)
+                        )
                     }
                 }
             }
@@ -510,30 +596,55 @@ fun WindowsDesktopShell(
 }
 
 @Composable
+private fun WindowsStartLogo() {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            Box(Modifier.size(8.dp).background(Color(0xFF60CDFF), RoundedCornerShape(1.dp)))
+            Box(Modifier.size(8.dp).background(Color(0xFF42B8F5), RoundedCornerShape(1.dp)))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            Box(Modifier.size(8.dp).background(Color(0xFF289CE8), RoundedCornerShape(1.dp)))
+            Box(Modifier.size(8.dp).background(Color(0xFF0078D4), RoundedCornerShape(1.dp)))
+        }
+    }
+}
+
+@Composable
 private fun DesktopShortcutIcon(
-    app: OsAppId,
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    tint: Color,
+    tag: String,
     onClick: () -> Unit
 ) {
     Column(
         modifier = Modifier
-            .width(66.dp)
-            .clip(RoundedCornerShape(4.dp))
+            .width(68.dp)
+            .clip(RoundedCornerShape(6.dp))
             .clickable(onClick = onClick)
-            .padding(vertical = 5.dp, horizontal = 3.dp)
-            .testTag("desktop_icon_${app.name.lowercase()}"),
+            .padding(vertical = 6.dp, horizontal = 4.dp)
+            .testTag(tag),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Icon(
-            imageVector = app.icon,
-            contentDescription = app.title,
-            tint = app.tint,
-            modifier = Modifier.size(26.dp)
-        )
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(Color(0x66161616)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = tint,
+                modifier = Modifier.size(22.dp)
+            )
+        }
         Spacer(Modifier.height(3.dp))
         Text(
-            text = app.shortLabel,
+            text = label,
             fontSize = 10.sp,
-            fontWeight = FontWeight.Normal,
+            fontWeight = FontWeight.Medium,
             color = Color.White,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

@@ -1,8 +1,78 @@
 <?xml version="1.0" encoding="utf-8"?>
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item
-        android:width="66dp"
-        android:height="66dp"
-        android:drawable="@drawable/termkit_icon_fg_1797609950199"
-        android:gravity="center" />
-</layer-list>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Outer Yaru Orange Ubuntu-inspired segmented ring (strictly inside 66dp safe zone) -->
+    <!-- Arc 1: top-left to top-right -->
+    <path
+        android:pathData="M34.2,37.8 A25.5,25.5 0,0 1,63.2 30.2"
+        android:strokeWidth="5.4"
+        android:strokeColor="#FFE95420"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000" />
+    <!-- Arc 2: right side -->
+    <path
+        android:pathData="M78.0,45.5 A25.5,25.5 0,0 1,73.8 70.2"
+        android:strokeWidth="5.4"
+        android:strokeColor="#FFE95420"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000" />
+    <!-- Arc 3: bottom-right to bottom-left -->
+    <path
+        android:pathData="M61.6,78.3 A25.5,25.5 0,0 1,31.2 65.5"
+        android:strokeWidth="5.4"
+        android:strokeColor="#FFE95420"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000" />
+
+    <!-- Three crisp Ubuntu-inspired white orbital nodes -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M73.5,31.5 m-4.6,0 a4.6,4.6 0,1 0,9.2 0 a4.6,4.6 0,1 0,-9.2 0" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M28.5,52.0 m-4.6,0 a4.6,4.6 0,1 0,9.2 0 a4.6,4.6 0,1 0,-9.2 0" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M70.5,77.0 m-4.6,0 a4.6,4.6 0,1 0,9.2 0 a4.6,4.6 0,1 0,-9.2 0" />
+
+    <!-- Centered rounded desktop/terminal window badge -->
+    <path
+        android:fillColor="#FF1B1219"
+        android:strokeColor="#FFF7F2F5"
+        android:strokeWidth="2.2"
+        android:pathData="M43.5,41.5 L64.5,41.5 Q68.5,41.5 68.5,45.5 L68.5,62.5 Q68.5,66.5 64.5,66.5 L43.5,66.5 Q39.5,66.5 39.5,62.5 L39.5,45.5 Q39.5,41.5 43.5,41.5 Z" />
+
+    <!-- Subtle window header bar divider -->
+    <path
+        android:fillColor="#FF2D1E2A"
+        android:pathData="M43.5,42.6 L64.5,42.6 Q67.4,42.6 67.4,45.5 L67.4,48.2 L40.6,48.2 L40.6,45.5 Q40.6,42.6 43.5,42.6 Z" />
+
+    <!-- Tiny window dots (Ubuntu orange + Fluent blue + soft green) -->
+    <path
+        android:fillColor="#FFE95420"
+        android:pathData="M44.8,45.4 m-1.1,0 a1.1,1.1 0,1 0,2.2 0 a1.1,1.1 0,1 0,-2.2 0" />
+    <path
+        android:fillColor="#FF60CDFF"
+        android:pathData="M48.5,45.4 m-1.1,0 a1.1,1.1 0,1 0,2.2 0 a1.1,1.1 0,1 0,-2.2 0" />
+
+    <!-- Crisp terminal chevron ">" in Yaru Orange -->
+    <path
+        android:pathData="M45.5,53.2 L51.4,57.4 L45.5,61.6"
+        android:strokeWidth="2.9"
+        android:strokeColor="#FFE95420"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000" />
+
+    <!-- Crisp cursor "_" in Fluent Blue -->
+    <path
+        android:pathData="M54.6,61.6 L62.0,61.6"
+        android:strokeWidth="2.9"
+        android:strokeColor="#FF60CDFF"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000" />
+</vector>

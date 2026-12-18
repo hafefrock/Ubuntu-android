@@ -3,6 +3,7 @@ package com.example.ui.viewmodel
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.local.ActiveTermuxTask
 import com.example.data.local.CommandHistoryEntity
 import com.example.data.local.QuickSnippetEntity
 import com.example.data.local.TermKitDatabase
@@ -16,11 +17,15 @@ import com.example.data.remote.TermuxCommitItem
 import com.example.data.remote.TermuxRemoteService
 import com.example.data.repository.TermuxRepository
 import com.example.terminal.AnsiParser
+import com.example.terminal.BridgeResult
 import com.example.terminal.CursorStyle
 import com.example.terminal.ShellEngine
 import com.example.terminal.TerminalLine
 import com.example.terminal.TerminalLineKind
 import com.example.terminal.TerminalSession
+import com.example.terminal.TermuxBridge
+import com.example.ui.os.CuratedUbuntuApps
+import com.example.ui.os.InstalledUbuntuApp
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -30,6 +35,7 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
 
 enum class PackageFilter(val label: String) {
@@ -146,6 +152,9 @@ class TermKitViewModel(application: Application) : AndroidViewModel(application)
 
     private val _toastEvent = MutableStateFlow<String?>(null)
     val toastEvent: StateFlow<String?> = _toastEvent.asStateFlow()
+
+    private val _openGuiDesktopEvent = MutableStateFlow(0)
+    val openGuiDesktopEvent: StateFlow<Int> = _openGuiDesktopEvent.asStateFlow()
 
     init {
         val first = createSessionObject("Sesi 1")
@@ -558,6 +567,255 @@ class TermKitViewModel(application: Application) : AndroidViewModel(application)
 
     fun setDesktopPoweredOn(on: Boolean) {
         _isDesktopPoweredOn.value = on
+    }
+
+    fun startUbuntuInstallTask(distro: String): BridgeResult {
+        val app = getApplication<Application>()
+        val pkgName = app.packageName
+        val safeDistro = distro.ifBlank { "ubuntu" }
+        val distroLabel = safeDistro.replaceFirstChar { it.uppercase() }
+        val taskId = UUID.randomUUID().toString().take(8)
+        val fullInstallCmd =
+            "mkdir -p ~/.termux && " +
+                "(grep -q 'allow-external-apps' ~/.termux/termux.properties 2>/dev/null || echo 'allow-external-apps = true' >> ~/.termux/termux.properties) && " +
+                "termux-reload-settings && " +
+                "pkg update -y && pkg install -y proot-distro && " +
+                "proot-distro install $safeDistro ; " +
+                "__tk_ec=\$? ; " +
+                "__tk_ok=false ; " +
+                "([ \$__tk_ec -eq 0 ] || [ -d \"\$PREFIX/var/lib/proot-distro/installed-rootfs/$safeDistro\" ]) && __tk_ok=true ; " +
+                "(grep -q 'alias ubuntu-ui=' ~/.bashrc 2>/dev/null || echo 'alias ubuntu-ui=\"am start -n $pkgName/com.example.MainActivity --es mode desktop --ez booted true\"' >> ~/.bashrc) ; " +
+                "am start -n $pkgName/com.example.MainActivity --es mode desktop --ez booted \$__tk_ok --ez task_done true --es task_id $taskId --ei exit_code \$__tk_ec"
+
+        val res = TermuxBridge.sendCommand(
+            context = app,
+            command = fullInstallCmd,
+            background = false,
+            openTermuxAfter = true
+        )
+        if (res is BridgeResult.Success) {
+            val task = ActiveTermuxTask(
+                id = taskId,
+                label = "Memasang $distroLabel…",
+                type = "install_os",
+                startedAtMs = System.currentTimeMillis()
+            )
+            viewModelScope.launch { preferences.setActiveTask(task) }
+        }
+        return res
+    }
+
+    fun startTrackedTermuxTask(
+        label: String,
+        type: String,
+        command: String,
+        pkgMeta: InstalledUbuntuApp? = null
+    ): BridgeResult {
+        val app = getApplication<Application>()
+        val taskId = UUID.randomUUID().toString().take(8)
+        val trackedCmd = TermuxBridge.buildTrackedCommand(
+            packageName = app.packageName,
+            taskId = taskId,
+            command = command
+        )
+        val res = TermuxBridge.sendCommand(
+            context = app,
+            command = trackedCmd,
+            background = false,
+            openTermuxAfter = true
+        )
+        if (res is BridgeResult.Success) {
+            val task = ActiveTermuxTask(
+                id = taskId,
+                label = label,
+                type = type,
+                startedAtMs = System.currentTimeMillis(),
+                pkgId = pkgMeta?.id,
+                pkgName = pkgMeta?.name,
+                aptPackage = pkgMeta?.aptPackage,
+                launchCommand = pkgMeta?.launchCommand,
+                pkgCategory = pkgMeta?.category,
+                pkgIsCustom = pkgMeta?.isCustom ?: false,
+                pkgIsGui = pkgMeta?.isGui ?: false
+            )
+            viewModelScope.launch { preferences.setActiveTask(task) }
+        }
+        return res
+    }
+
+    fun syncInstalledPackagesFromTermux(): BridgeResult {
+        val app = getApplication<Application>()
+        val pkgName = app.packageName
+        val safeDistro = settings.value.activeDistro.ifBlank { "ubuntu" }
+        val taskId = UUID.randomUUID().toString().take(8)
+        val checkPairs = CuratedUbuntuApps.all.joinToString(" ") { entry ->
+            val primaryPkg = entry.aptPackage.split(" ").first()
+            "${entry.id}:$primaryPkg"
+        }
+        val cmd = "__tk_pkgs=\$(proot-distro login $safeDistro -- bash -lc 'out=\"\"; for p in $checkPairs; do id=\${p%%:*}; pkg=\${p#*:}; dpkg -s \"\$pkg\" >/dev/null 2>&1 && out=\"\${out}\${id},\"; done; printf \"%s\" \"\$out\"') ; " +
+            "__tk_ec=\$? ; " +
+            "am start -n $pkgName/com.example.MainActivity --ez task_done true --es task_id $taskId --ei exit_code \$__tk_ec --es synced_pkg_ids \"\$__tk_pkgs\""
+
+        val res = TermuxBridge.sendCommand(
+            context = app,
+            command = cmd,
+            background = false,
+            openTermuxAfter = true
+        )
+        if (res is BridgeResult.Success) {
+            val task = ActiveTermuxTask(
+                id = taskId,
+                label = "Memeriksa paket terpasang di $safeDistro…",
+                type = "sync_pkgs",
+                startedAtMs = System.currentTimeMillis()
+            )
+            viewModelScope.launch { preferences.setActiveTask(task) }
+        }
+        return res
+    }
+
+    private fun buildStartGuiShellSnippet(): String =
+        "mkdir -p ~/.vnc && " +
+        "printf '#!/bin/sh\\nunset SESSION_MANAGER\\nunset DBUS_SESSION_BUS_ADDRESS\\nexec dbus-launch --exit-with-session startxfce4\\n' > ~/.vnc/xstartup && " +
+        "chmod +x ~/.vnc/xstartup && " +
+        "([ -e /tmp/.X1-lock ] || vncserver :1 -geometry 1280x720 -localhost yes -SecurityTypes None) && " +
+        "(pgrep -f 'websockify.*6080' >/dev/null 2>&1 || nohup websockify --web=/usr/share/novnc 127.0.0.1:6080 127.0.0.1:5901 >/tmp/novnc.log 2>&1 &)"
+
+    fun installAndStartGuiDesktop(): BridgeResult {
+        val safeDistro = settings.value.activeDistro.ifBlank { "ubuntu" }
+        val inner = "export DEBIAN_FRONTEND=noninteractive && apt update && " +
+            "apt install -y xfce4 xfce4-goodies dbus-x11 tigervnc-standalone-server novnc python3-websockify procps && " +
+            buildStartGuiShellSnippet()
+        val safeInner = inner.replace("'", "'\"'\"'")
+        return startTrackedTermuxTask(
+            label = "Memasang Desktop GUI Ubuntu (XFCE + noVNC)…",
+            type = "install_gui",
+            command = "proot-distro login $safeDistro -- sh -c '$safeInner'"
+        )
+    }
+
+    fun startGuiDesktopServer(): BridgeResult {
+        val context = getApplication<Application>()
+        val safeDistro = settings.value.activeDistro.ifBlank { "ubuntu" }
+        val safeInner = buildStartGuiShellSnippet().replace("'", "'\"'\"'")
+        val wrapped = "proot-distro login $safeDistro -- sh -c '$safeInner'"
+        return TermuxBridge.sendCommand(
+            context = context,
+            command = wrapped,
+            background = true,
+            openTermuxAfter = false
+        )
+    }
+
+    fun stopGuiDesktopServer(): BridgeResult {
+        val context = getApplication<Application>()
+        val safeDistro = settings.value.activeDistro.ifBlank { "ubuntu" }
+        val inner = "vncserver -kill :1 2>/dev/null || true; pkill -f 'websockify.*6080' 2>/dev/null || true"
+        val safeInner = inner.replace("'", "'\"'\"'")
+        val wrapped = "proot-distro login $safeDistro -- sh -c '$safeInner'"
+        return TermuxBridge.sendCommand(
+            context = context,
+            command = wrapped,
+            background = true,
+            openTermuxAfter = false
+        )
+    }
+
+    fun launchUbuntuApp(app: InstalledUbuntuApp): BridgeResult {
+        val context = getApplication<Application>()
+        val distro = settings.value.activeDistro.ifBlank { "ubuntu" }
+        if (app.isGui) {
+            val guiInner = "(pgrep -f 'websockify.*6080' >/dev/null 2>&1 || (${buildStartGuiShellSnippet()})) && " +
+                "DISPLAY=:1 nohup ${app.launchCommand} >/tmp/gui_app.log 2>&1 &"
+            val wrapped = "proot-distro login $distro -- sh -c '${guiInner.replace("'", "'\"'\"'")}'"
+            val res = TermuxBridge.sendCommand(
+                context = context,
+                command = wrapped,
+                background = true,
+                openTermuxAfter = false
+            )
+            if (res is BridgeResult.Success) {
+                _openGuiDesktopEvent.update { it + 1 }
+            }
+            return res
+        }
+        val safeCmd = app.launchCommand.replace("'", "'\"'\"'")
+        val wrapped = "proot-distro login $distro -- sh -c '$safeCmd ; echo \"\" ; read -r -p \"Tekan Enter untuk menutup...\" _'"
+        return TermuxBridge.sendCommand(
+            context = context,
+            command = wrapped,
+            background = false,
+            openTermuxAfter = true
+        )
+    }
+
+    fun completeTermuxTask(
+        taskId: String?,
+        exitCode: Int?,
+        syncedPkgIds: String? = null
+    ) {
+        val current = settings.value.activeTask
+        val succeeded = exitCode == null || exitCode == 0
+
+        if (syncedPkgIds != null && succeeded) {
+            val ids = syncedPkgIds.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+            val matched = CuratedUbuntuApps.all.filter { it.id in ids }.map { it.toInstalled() }
+            viewModelScope.launch {
+                preferences.syncCuratedUbuntuApps(matched)
+                preferences.setActiveTask(null)
+            }
+            _toastEvent.value = "${matched.size} aplikasi Ubuntu terdeteksi & disinkronkan"
+            return
+        }
+
+        val matches = current != null && (taskId.isNullOrBlank() || current.id == taskId)
+        if (matches || current != null && taskId == null) {
+            viewModelScope.launch {
+                if (succeeded && current != null) {
+                    val pkgId = current.pkgId
+                    val pkgName = current.pkgName
+                    if (current.type == "install_pkg" && !pkgId.isNullOrBlank() && !pkgName.isNullOrBlank()) {
+                        preferences.upsertInstalledUbuntuApp(
+                            InstalledUbuntuApp(
+                                id = pkgId,
+                                name = pkgName,
+                                aptPackage = current.aptPackage ?: pkgId,
+                                launchCommand = current.launchCommand ?: pkgId,
+                                category = current.pkgCategory ?: "Kustom",
+                                isCustom = current.pkgIsCustom,
+                                isGui = current.pkgIsGui
+                            )
+                        )
+                    } else if (current.type == "remove_pkg" && !pkgId.isNullOrBlank()) {
+                        preferences.removeInstalledUbuntuApp(pkgId)
+                    } else if (current.type == "install_gui") {
+                        preferences.setGuiDesktopInstalled(true)
+                        _openGuiDesktopEvent.update { it + 1 }
+                    }
+                }
+                preferences.setActiveTask(null)
+            }
+            val label = current?.label?.removeSuffix("…") ?: "Proses Termux"
+            _toastEvent.value = when {
+                succeeded && current?.type == "install_gui" ->
+                    "Desktop GUI Ubuntu siap! Membuka jendela Layar GUI…"
+                succeeded && current?.type == "install_pkg" ->
+                    "${current.pkgName ?: label} terpasang! Kini muncul di Taskbar & Menu Start."
+                succeeded && current?.type == "remove_pkg" ->
+                    "${current.pkgName ?: label} dihapus dari daftar aplikasi."
+                succeeded -> "Selesai: $label"
+                else -> "$label selesai dengan kode $exitCode. Cek hasil di Termux."
+            }
+        } else if (!taskId.isNullOrBlank()) {
+            viewModelScope.launch { preferences.setActiveTask(null) }
+        }
+    }
+
+    fun dismissActiveTask() {
+        viewModelScope.launch {
+            preferences.setActiveTask(null)
+            _toastEvent.value = "Loading ditutup. Periksa hasil proses di Termux."
+        }
     }
 
     fun addSnippet(title: String, command: String, category: String) {

@@ -33,11 +33,15 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.terminal.BridgeResult
+import com.example.terminal.TermuxBridge
 import com.example.ui.os.AndroidAppsContent
 import com.example.ui.os.FileManagerContent
+import com.example.ui.os.GuiDesktopContent
 import com.example.ui.os.MobileUbuntuShell
 import com.example.ui.os.OsAppId
 import com.example.ui.os.PermissionCenterScreen
+import com.example.ui.os.TermuxTaskLoadingOverlay
 import com.example.ui.os.UbuntuBrandColors
 import com.example.ui.os.UbuntuPowerScreen
 import com.example.ui.os.WindowsDesktopShell
@@ -52,7 +56,11 @@ import com.example.ui.viewmodel.TermKitViewModel
 private data class LaunchRequest(
     val mode: String? = null,
     val distro: String? = null,
-    val booted: Boolean = false
+    val booted: Boolean = false,
+    val taskDone: Boolean = false,
+    val taskId: String? = null,
+    val exitCode: Int? = null,
+    val syncedPkgIds: String? = null
 )
 
 class MainActivity : ComponentActivity() {
@@ -71,8 +79,14 @@ class MainActivity : ComponentActivity() {
             val isPoweredOn by viewModel.isDesktopPoweredOn.collectAsStateWithLifecycle()
             val view = LocalView.current
 
-            LaunchedEffect(pendingLaunch) {
+            val isSettingsLoaded by viewModel.isSettingsLoaded.collectAsStateWithLifecycle()
+
+            LaunchedEffect(pendingLaunch, isSettingsLoaded) {
+                if (!isSettingsLoaded) return@LaunchedEffect
                 pendingLaunch?.let { req ->
+                    if (req.taskDone) {
+                        viewModel.completeTermuxTask(req.taskId, req.exitCode, req.syncedPkgIds)
+                    }
                     if (req.mode == "desktop" || req.mode == "mobile") {
                         viewModel.setUiMode(req.mode)
                     }
@@ -82,9 +96,15 @@ class MainActivity : ComponentActivity() {
                     if (req.booted) {
                         viewModel.setUbuntuInstalled(true)
                         viewModel.setPermissionOnboardingDone(true)
+                        viewModel.setDesktopPoweredOn(true)
+                        // Also clear an active OS install task if Termux returned via booted shortcut
+                        if (!req.taskDone && settings.activeTask?.type == "install_os") {
+                            viewModel.completeTermuxTask(null, 0)
+                        }
+                    } else if (!req.taskDone && (req.mode != null || !req.distro.isNullOrBlank())) {
+                        // Launching from Termux shortcut jumps straight into the open desktop
+                        viewModel.setDesktopPoweredOn(true)
                     }
-                    // Launching from Termux shortcut jumps straight into the open desktop
-                    viewModel.setDesktopPoweredOn(true)
                     pendingLaunch = null
                 }
             }
@@ -128,9 +148,27 @@ class MainActivity : ComponentActivity() {
             ?: data?.getQueryParameter("distro")?.lowercase()
         val booted = incoming.getBooleanExtra("booted", false) ||
             data?.getQueryParameter("booted") == "true"
+        val taskDone = incoming.getBooleanExtra("task_done", false) ||
+            data?.getQueryParameter("task_done") == "true"
+        val taskId = incoming.getStringExtra("task_id")
+            ?: data?.getQueryParameter("task_id")
+        val exitCode = when {
+            incoming.hasExtra("exit_code") -> incoming.getIntExtra("exit_code", 0)
+            else -> data?.getQueryParameter("exit_code")?.toIntOrNull()
+        }
+        val syncedPkgIds = incoming.getStringExtra("synced_pkg_ids")
+            ?: data?.getQueryParameter("synced_pkg_ids")
 
-        if (mode != null || !distro.isNullOrBlank() || booted) {
-            pendingLaunch = LaunchRequest(mode = mode, distro = distro, booted = booted)
+        if (mode != null || !distro.isNullOrBlank() || booted || taskDone) {
+            pendingLaunch = LaunchRequest(
+                mode = mode,
+                distro = distro,
+                booted = booted,
+                taskDone = taskDone,
+                taskId = taskId,
+                exitCode = exitCode,
+                syncedPkgIds = syncedPkgIds
+            )
         }
     }
 }
@@ -151,6 +189,7 @@ private fun UbuntuOsRootApp(viewModel: TermKitViewModel) {
     val snippets by viewModel.snippets.collectAsStateWithLifecycle()
     val history by viewModel.history.collectAsStateWithLifecycle()
     val toastEvent by viewModel.toastEvent.collectAsStateWithLifecycle()
+    val openGuiDesktopNonce by viewModel.openGuiDesktopEvent.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(toastEvent) {
@@ -162,6 +201,14 @@ private fun UbuntuOsRootApp(viewModel: TermKitViewModel) {
 
     val appContent: @Composable (OsAppId) -> Unit = { appId ->
         when (appId) {
+            OsAppId.GUI_DESKTOP -> GuiDesktopContent(
+                activeDistro = settings.activeDistro,
+                guiDesktopInstalled = settings.guiDesktopInstalled,
+                onInstallAndStartGui = viewModel::installAndStartGuiDesktop,
+                onStartGuiServer = viewModel::startGuiDesktopServer,
+                onStopGuiServer = viewModel::stopGuiDesktopServer
+            )
+
             OsAppId.FILES -> FileManagerContent(
                 rootDir = viewModel.shellEngine.homeDir
             )
@@ -194,7 +241,10 @@ private fun UbuntuOsRootApp(viewModel: TermKitViewModel) {
             )
 
             OsAppId.SOFTWARE -> UbuntuSoftwareScreen(
-                settings = settings
+                settings = settings,
+                onStartTrackedTask = viewModel::startTrackedTermuxTask,
+                onSyncInstalledApps = viewModel::syncInstalledPackagesFromTermux,
+                onLaunchUbuntuApp = viewModel::launchUbuntuApp
             )
 
             OsAppId.ANDROID_APPS -> AndroidAppsContent()
@@ -209,7 +259,8 @@ private fun UbuntuOsRootApp(viewModel: TermKitViewModel) {
                     )
                     context.startActivity(intent)
                 },
-                onRunInTerminal = viewModel::submitCommand
+                onRunInTerminal = viewModel::submitCommand,
+                onStartTrackedTask = viewModel::startTrackedTermuxTask
             )
 
             OsAppId.SETTINGS -> SettingsScreen(
@@ -249,11 +300,15 @@ private fun UbuntuOsRootApp(viewModel: TermKitViewModel) {
                 activeDistro = settings.activeDistro,
                 ubuntuInstalled = settings.ubuntuInstalled,
                 onPowerOn = { viewModel.setDesktopPoweredOn(true) },
-                onMarkInstalled = { viewModel.setUbuntuInstalled(true) }
+                onMarkInstalled = { viewModel.setUbuntuInstalled(true) },
+                onStartInstall = viewModel::startUbuntuInstallTask
             )
 
             settings.uiMode == "mobile" -> MobileUbuntuShell(
                 activeDistro = settings.activeDistro,
+                installedUbuntuApps = settings.installedUbuntuApps,
+                openGuiDesktopNonce = openGuiDesktopNonce,
+                onLaunchUbuntuApp = viewModel::launchUbuntuApp,
                 onSwitchToDesktop = { viewModel.setUiMode("desktop") },
                 onRunInTerminal = viewModel::submitCommand,
                 appContent = appContent
@@ -261,10 +316,42 @@ private fun UbuntuOsRootApp(viewModel: TermKitViewModel) {
 
             else -> WindowsDesktopShell(
                 activeDistro = settings.activeDistro,
+                installedUbuntuApps = settings.installedUbuntuApps,
+                openGuiDesktopNonce = openGuiDesktopNonce,
+                onLaunchUbuntuApp = viewModel::launchUbuntuApp,
+                onUpdateOs = {
+                    val d = settings.activeDistro.ifBlank { "ubuntu" }
+                    val res = viewModel.startTrackedTermuxTask(
+                        label = "Memperbarui ${d.replaceFirstChar { it.uppercase() }}…",
+                        type = "update_os",
+                        command = "proot-distro login $d -- sh -c 'apt update && apt upgrade -y'"
+                    )
+                    if (res is BridgeResult.NeedsSetup || res is BridgeResult.Error) {
+                        val msg = when (res) {
+                            is BridgeResult.NeedsSetup -> res.message
+                            is BridgeResult.Error -> res.message
+                            else -> ""
+                        }
+                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                    }
+                },
                 onSwitchToMobile = { viewModel.setUiMode("mobile") },
                 onRunInTerminal = viewModel::submitCommand,
                 onPowerOff = { viewModel.setDesktopPoweredOn(false) },
                 appContent = appContent
+            )
+        }
+
+        settings.activeTask?.let { activeTask ->
+            TermuxTaskLoadingOverlay(
+                task = activeTask,
+                onOpenTermux = {
+                    val res = TermuxBridge.openTermuxApp(context)
+                    if (res is BridgeResult.Error) {
+                        Toast.makeText(context, res.message, Toast.LENGTH_SHORT).show()
+                    }
+                },
+                onDismiss = viewModel::dismissActiveTask
             )
         }
 

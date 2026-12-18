@@ -15,13 +15,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.CloseFullscreen
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -60,8 +63,11 @@ fun StartMenuOverlay(
     activeDistro: String,
     isTermuxInstalled: Boolean,
     openWindowCount: Int,
+    installedUbuntuApps: List<InstalledUbuntuApp> = emptyList(),
     onOpenApp: (OsAppId) -> Unit,
+    onLaunchUbuntuApp: (InstalledUbuntuApp) -> Unit = {},
     onRunUbuntuCommand: (String) -> Unit,
+    onUpdateOs: () -> Unit = {},
     onCloseAllWindows: () -> Unit,
     onSwitchToMobile: () -> Unit,
     onOpenTermux: () -> Unit,
@@ -71,7 +77,7 @@ fun StartMenuOverlay(
 ) {
     var query by remember { mutableStateOf("") }
 
-    val filteredApps = remember(query) {
+    val filteredSystemApps = remember(query) {
         val q = query.trim().lowercase()
         if (q.isEmpty()) OsAppId.entries
         else OsAppId.entries.filter {
@@ -79,14 +85,30 @@ fun StartMenuOverlay(
         }
     }
 
+    val filteredUbuntuApps = remember(query, installedUbuntuApps) {
+        val q = query.trim().lowercase()
+        if (q.isEmpty()) installedUbuntuApps
+        else installedUbuntuApps.filter {
+            it.name.lowercase().contains(q) || it.aptPackage.lowercase().contains(q)
+        }
+    }
+
     val submitQuery: () -> Unit = {
         val trimmed = query.trim()
         if (trimmed.isNotEmpty()) {
-            val matched = OsAppId.entries.firstOrNull {
+            val matchedSys = OsAppId.entries.firstOrNull {
                 it.shortLabel.equals(trimmed, ignoreCase = true) ||
                     it.title.equals(trimmed, ignoreCase = true)
             }
-            if (matched != null) onOpenApp(matched) else onRunUbuntuCommand(trimmed)
+            val matchedPkg = installedUbuntuApps.firstOrNull {
+                it.name.equals(trimmed, ignoreCase = true) ||
+                    it.id.equals(trimmed, ignoreCase = true)
+            }
+            when {
+                matchedSys != null -> onOpenApp(matchedSys)
+                matchedPkg != null -> onLaunchUbuntuApp(matchedPkg)
+                else -> onRunUbuntuCommand(trimmed)
+            }
             query = ""
             onDismiss()
         }
@@ -94,42 +116,48 @@ fun StartMenuOverlay(
 
     Surface(
         modifier = modifier
-            .widthIn(max = 460.dp)
+            .widthIn(max = 500.dp)
             .fillMaxWidth()
-            .shadow(28.dp, RoundedCornerShape(8.dp))
+            .shadow(28.dp, RoundedCornerShape(10.dp))
             .testTag("start_menu_overlay"),
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(10.dp),
         color = UbuntuBrandColors.AubergineGlass,
         border = BorderStroke(1.dp, UbuntuBrandColors.WindowBorderInactive)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) {
-                // Windows 11-style slim search bar
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 400.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 16.dp)
+            ) {
+                // Windows 11 pill search bar
                 Surface(
-                    shape = RoundedCornerShape(4.dp),
+                    shape = RoundedCornerShape(50),
                     color = Color(0xFF141414),
-                    border = BorderStroke(1.dp, Color(0x33FFFFFF)),
+                    border = BorderStroke(1.dp, Color(0x30FFFFFF)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 38.dp)
-                            .padding(start = 10.dp, end = 2.dp),
+                            .heightIn(min = 40.dp)
+                            .padding(start = 14.dp, end = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Search,
                             contentDescription = null,
-                            tint = Color(0xFFA8A8A8),
+                            tint = UbuntuBrandColors.WinBlue,
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(Modifier.width(8.dp))
                         Box(modifier = Modifier.weight(1f)) {
                             if (query.isEmpty()) {
                                 Text(
-                                    text = "Cari aplikasi atau jalankan perintah di $activeDistro…",
-                                    color = Color(0xFF8C8C8C),
+                                    text = "Cari aplikasi, atau ketik perintah $activeDistro…",
+                                    color = Color(0xFF9A9A9A),
                                     fontSize = 12.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -140,7 +168,7 @@ fun StartMenuOverlay(
                                 onValueChange = { query = it },
                                 singleLine = true,
                                 textStyle = TextStyle(color = Color(0xFFF3F3F3), fontSize = 12.sp),
-                                cursorBrush = SolidColor(UbuntuBrandColors.Orange),
+                                cursorBrush = SolidColor(UbuntuBrandColors.WinBlue),
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                                 keyboardActions = KeyboardActions(onSend = { submitQuery() }),
                                 modifier = Modifier
@@ -156,7 +184,7 @@ fun StartMenuOverlay(
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Rounded.Send,
                                     contentDescription = "Jalankan perintah",
-                                    tint = UbuntuBrandColors.Orange,
+                                    tint = UbuntuBrandColors.WinBlue,
                                     modifier = Modifier.size(16.dp)
                                 )
                             }
@@ -166,91 +194,139 @@ fun StartMenuOverlay(
 
                 Spacer(Modifier.height(14.dp))
 
-                Text(
-                    text = "Disematkan",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color(0xFFF3F3F3)
-                )
-                Spacer(Modifier.height(8.dp))
-
-                // Compact Windows 11-style icon grid
-                if (filteredApps.isEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 64.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(UbuntuBrandColors.HoverFill)
-                            .clickable(onClick = submitQuery)
-                            .padding(10.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "Jalankan \"$query\" di $activeDistro",
-                            fontSize = 12.sp,
-                            color = Color(0xFFDCDCDC),
-                            textAlign = TextAlign.Center
-                        )
-                    }
-                } else {
-                    val cols = 3
-                    val rows = filteredApps.chunked(cols)
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        rows.forEach { rowApps ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                rowApps.forEach { app ->
-                                    Column(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .heightIn(min = 60.dp)
-                                            .clip(RoundedCornerShape(4.dp))
-                                            .clickable {
-                                                onOpenApp(app)
-                                                onDismiss()
-                                            }
-                                            .padding(vertical = 6.dp, horizontal = 2.dp)
-                                            .testTag("start_app_${app.name.lowercase()}"),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = app.icon,
-                                            contentDescription = app.title,
-                                            tint = app.tint,
-                                            modifier = Modifier.size(22.dp)
-                                        )
-                                        Spacer(Modifier.height(4.dp))
-                                        Text(
-                                            text = app.shortLabel,
-                                            fontSize = 10.sp,
-                                            color = Color(0xFFE6E6E6),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            textAlign = TextAlign.Center
-                                        )
-                                    }
-                                }
-                                repeat(cols - rowApps.size) {
-                                    Spacer(Modifier.weight(1f))
+                // Pinned Windows-style Grid
+                if (filteredSystemApps.isNotEmpty()) {
+                    Text(
+                        text = "Disematkan",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFFF3F3F3)
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    val cols = 4
+                    filteredSystemApps.chunked(cols).forEach { rowApps ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            rowApps.forEach { app ->
+                                StartAppTile(
+                                    label = app.shortLabel,
+                                    icon = app.icon,
+                                    tint = app.tint,
+                                    tag = "start_app_${app.name.lowercase()}",
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    onOpenApp(app)
+                                    onDismiss()
                                 }
                             }
+                            repeat(cols - rowApps.size) {
+                                Spacer(Modifier.weight(1f))
+                            }
                         }
+                        Spacer(Modifier.height(4.dp))
                     }
                 }
 
                 Spacer(Modifier.height(10.dp))
 
+                // Real Installed Ubuntu Packages Section
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Aplikasi Ubuntu (${activeDistro.replaceFirstChar { it.uppercase() }})",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFFF3F3F3),
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = "${installedUbuntuApps.size} terpasang",
+                        fontSize = 10.sp,
+                        color = Color(0xFFA8A8A8)
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+
+                if (filteredUbuntuApps.isEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = Color(0x14FFFFFF),
+                        border = BorderStroke(1.dp, UbuntuBrandColors.Hairline),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable {
+                                if (query.isNotBlank()) {
+                                    submitQuery()
+                                } else {
+                                    onOpenApp(OsAppId.SOFTWARE)
+                                    onDismiss()
+                                }
+                            }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Apps,
+                                contentDescription = null,
+                                tint = UbuntuBrandColors.Orange,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = if (query.isNotBlank()) {
+                                    "Jalankan \"$query\" di $activeDistro"
+                                } else {
+                                    "Belum ada paket Ubuntu terpasang. Klik untuk membuka Aplikasi Ubuntu."
+                                },
+                                fontSize = 11.sp,
+                                color = Color(0xFFD6D6D6)
+                            )
+                        }
+                    }
+                } else {
+                    val cols = 4
+                    filteredUbuntuApps.chunked(cols).forEach { rowApps ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            rowApps.forEach { app ->
+                                StartAppTile(
+                                    label = app.name,
+                                    icon = CuratedUbuntuApps.iconFor(app),
+                                    tint = CuratedUbuntuApps.tintFor(app),
+                                    tag = "drawer_ubuntu_app_${app.id}",
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    onLaunchUbuntuApp(app)
+                                    onDismiss()
+                                }
+                            }
+                            repeat(cols - rowApps.size) {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
+                        Spacer(Modifier.height(4.dp))
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+
+                // Windows 11 Recommended / Quick Actions
                 Text(
-                    text = "Aksi Cepat",
+                    text = "Disarankan",
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = Color(0xFFF3F3F3)
                 )
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(6.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -258,7 +334,7 @@ fun StartMenuOverlay(
                     StartRecItem(
                         icon = Icons.Rounded.PlayArrow,
                         title = "Masuk Ubuntu",
-                        sub = "proot-distro login",
+                        sub = "Termux Shell",
                         tag = "start_quick_login",
                         modifier = Modifier.weight(1f)
                     ) {
@@ -268,11 +344,11 @@ fun StartMenuOverlay(
                     StartRecItem(
                         icon = Icons.Rounded.SystemUpdateAlt,
                         title = "Update OS",
-                        sub = "apt update & upgrade",
+                        sub = "apt upgrade",
                         tag = "start_quick_update",
                         modifier = Modifier.weight(1f)
                     ) {
-                        onRunUbuntuCommand("proot-distro login $activeDistro -- apt update && apt upgrade -y")
+                        onUpdateOs()
                         onDismiss()
                     }
                     if (openWindowCount > 0) {
@@ -292,15 +368,14 @@ fun StartMenuOverlay(
 
             HorizontalDivider(color = UbuntuBrandColors.Hairline)
 
-            // Windows 11-style Acrylic Bottom Bar
+            // Windows 11 Start Footer Bar
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(Color(0xFF171717))
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                    .padding(horizontal = 18.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Profile indicator
                 Row(
                     modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
@@ -308,7 +383,7 @@ fun StartMenuOverlay(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(26.dp)
+                            .size(28.dp)
                             .clip(CircleShape)
                             .background(UbuntuBrandColors.Orange),
                         contentAlignment = Alignment.Center
@@ -322,14 +397,14 @@ fun StartMenuOverlay(
                     }
                     Column {
                         Text(
-                            text = "Ubuntu",
+                            text = activeDistro.replaceFirstChar { it.uppercase() },
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
                             color = Color(0xFFF3F3F3),
                             lineHeight = 14.sp
                         )
                         Text(
-                            text = if (isTermuxInstalled) "Termux terhubung" else "Termux belum ada",
+                            text = if (isTermuxInstalled) "Mesin Ubuntu siap" else "Termux belum ada",
                             fontSize = 10.sp,
                             color = if (isTermuxInstalled) Color(0xFF6CCB5F) else Color(0xFFFCE100),
                             lineHeight = 12.sp
@@ -337,7 +412,6 @@ fun StartMenuOverlay(
                     }
                 }
 
-                // Mode Mobile & Open Termux icon buttons
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp)
@@ -352,7 +426,7 @@ fun StartMenuOverlay(
                         Icon(
                             imageVector = Icons.Rounded.Smartphone,
                             contentDescription = "Beralih ke Mode Mobile",
-                            tint = Color(0xFFDCDCDC),
+                            tint = Color(0xFFE0E0E0),
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -366,7 +440,7 @@ fun StartMenuOverlay(
                         Icon(
                             imageVector = Icons.Rounded.OpenInNew,
                             contentDescription = "Buka aplikasi Termux",
-                            tint = Color(0xFFDCDCDC),
+                            tint = Color(0xFFE0E0E0),
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -380,13 +454,50 @@ fun StartMenuOverlay(
                         Icon(
                             imageVector = Icons.Rounded.PowerSettingsNew,
                             contentDescription = "Layar tombol power",
-                            tint = UbuntuBrandColors.Orange,
+                            tint = Color(0xFFE0E0E0),
                             modifier = Modifier.size(18.dp)
                         )
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun StartAppTile(
+    label: String,
+    icon: ImageVector,
+    tint: Color,
+    tag: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = modifier
+            .heightIn(min = 64.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 7.dp, horizontal = 4.dp)
+            .testTag(tag),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = tint,
+            modifier = Modifier.size(24.dp)
+        )
+        Spacer(Modifier.height(5.dp))
+        Text(
+            text = label,
+            fontSize = 10.sp,
+            color = Color(0xFFF3F3F3),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
+        )
     }
 }
 
@@ -402,17 +513,18 @@ private fun StartRecItem(
     Row(
         modifier = modifier
             .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(4.dp))
+            .clip(RoundedCornerShape(6.dp))
+            .background(Color(0x10FFFFFF))
             .clickable(onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 6.dp)
             .testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = UbuntuBrandColors.Orange,
+            tint = UbuntuBrandColors.WinBlue,
             modifier = Modifier.size(16.dp)
         )
         Column {
@@ -428,7 +540,7 @@ private fun StartRecItem(
             Text(
                 text = sub,
                 fontSize = 9.sp,
-                color = Color(0xFF9C9C9C),
+                color = Color(0xFFA8A8A8),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 lineHeight = 11.sp

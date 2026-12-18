@@ -43,7 +43,7 @@ class ShellEngine(
     private fun ensureWorkspaceBootstrapped() {
         File(homeDir, "projects").mkdirs()
         File(homeDir, "scripts").mkdirs()
-        File(homeDir, ".termkit").mkdirs()
+        File(homeDir, ".ubuntu-mobile").mkdirs()
         File(prefixDir, "bin").mkdirs()
         File(prefixDir, "etc").mkdirs()
         val readme = File(homeDir, "README.md")
@@ -81,7 +81,7 @@ class ShellEngine(
         "PREFIX" to prefixDir.absolutePath,
         "TERM" to "xterm-256color",
         "LANG" to "id_ID.UTF-8",
-        "USER" to "termkit",
+        "USER" to "ubuntu",
         "SHELL" to "/system/bin/sh",
         "PATH" to "${prefixDir.absolutePath}/bin:/system/bin:/system/xbin",
         "TMPDIR" to context.cacheDir.absolutePath
@@ -159,7 +159,7 @@ class ShellEngine(
                 ShellExecutionResult(exitCode = 0)
             }
             "whoami" -> {
-                emit(session.envVars["USER"] ?: "termkit", TerminalLineKind.STDOUT)
+                emit(session.envVars["USER"] ?: "ubuntu", TerminalLineKind.STDOUT)
                 ShellExecutionResult(exitCode = 0)
             }
             "termux-info" -> {
@@ -427,7 +427,7 @@ class ShellEngine(
                 }
                 repository.setPackageTracked(pkg.name, true)
                 emit(
-                    "\u001B[1;32m[✓] '${pkg.name}' (${pkg.version}) ditambahkan ke daftar pantau TermKit.\u001B[0m",
+                    "\u001B[1;32m[✓] '${pkg.name}' (${pkg.version}) ditambahkan ke daftar pantau Ubuntu Mobile.\u001B[0m",
                     TerminalLineKind.SUCCESS
                 )
                 emit(
@@ -466,7 +466,7 @@ class ShellEngine(
                     description = "Paket Termux ${pkg.name} ${pkg.version}"
                 ).fold(
                     onSuccess = {
-                        emit("\u001B[1;32m[✓] Mengunduh $fileName ke Downloads/TermKit/\u001B[0m", TerminalLineKind.SUCCESS)
+                        emit("\u001B[1;32m[✓] Mengunduh $fileName ke Downloads/UbuntuMobile/\u001B[0m", TerminalLineKind.SUCCESS)
                         emit("    Sumber: $url", TerminalLineKind.STDOUT)
                         ShellExecutionResult(exitCode = 0)
                     },
@@ -483,7 +483,7 @@ class ShellEngine(
                 emit("  pkg search <kata>       Cari paket Termux", TerminalLineKind.STDOUT)
                 emit("  pkg show <paket>        Detail lengkap paket", TerminalLineKind.STDOUT)
                 emit("  pkg install <paket>     Pantau paket dari Termux", TerminalLineKind.STDOUT)
-                emit("  pkg download <paket>    Unduh file .deb ke Downloads/TermKit", TerminalLineKind.STDOUT)
+                emit("  pkg download <paket>    Unduh file .deb ke Downloads/UbuntuMobile", TerminalLineKind.STDOUT)
                 emit("  pkg list-upgradable     Cek paket dengan versi baru", TerminalLineKind.STDOUT)
                 ShellExecutionResult(exitCode = 0)
             }
@@ -558,7 +558,7 @@ class ShellEngine(
         val stat = StatFs(Environment.getDataDirectory().path)
         val freeStorageGb = (stat.availableBytes / (1024.0 * 1024.0 * 1024.0) * 10).roundToInt() / 10.0
 
-        emit("\u001B[1;32mTermKit System Info\u001B[0m", TerminalLineKind.BANNER)
+        emit("\u001B[1;32mUbuntu Mobile System Info\u001B[0m", TerminalLineKind.BANNER)
         emit("Android OS      : ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})", TerminalLineKind.STDOUT)
         emit("Perangkat       : ${Build.MANUFACTURER} ${Build.MODEL}", TerminalLineKind.STDOUT)
         emit("CPU ABI         : ${Build.SUPPORTED_ABIS.joinToString(", ")}", TerminalLineKind.STDOUT)
@@ -639,7 +639,7 @@ class ShellEngine(
         command: String,
         emit: (String, TerminalLineKind) -> Unit
     ): ShellExecutionResult {
-        val marker = "__TERMKIT_PWD_MARKER__"
+        val marker = "__UBUNTU_MOBILE_PWD_MARKER__"
         val wrappedCommand = "$command\n__tk_ec=\$?\nprintf '\\n$marker:%s\\n' \"\$PWD\"\nexit \$__tk_ec"
         return try {
             val pb = ProcessBuilder("/system/bin/sh", "-c", wrappedCommand)

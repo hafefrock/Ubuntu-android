@@ -242,7 +242,7 @@ fun PermissionCenterScreen(
                     // 3. Battery optimization (zero-permission Settings shortcut)
                     PermissionRowItem(
                         icon = Icons.Rounded.BatteryChargingFull,
-                        title = "Baterai Tidak Dibatasi (TermKit)",
+                        title = "Baterai Tidak Dibatasi (Ubuntu Mobile)",
                         subtitle = if (state.batteryUnrestricted) {
                             "Aktif — sistem tidak mudah menutup aplikasi"
                         } else {

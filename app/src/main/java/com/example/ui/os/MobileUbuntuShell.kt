@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -36,12 +38,17 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import android.widget.Toast
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,6 +67,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.terminal.BridgeResult
 import com.example.terminal.TermuxBridge
 import com.example.ui.theme.LocalTerminalScheme
 import kotlinx.coroutines.delay
@@ -70,6 +78,9 @@ import java.util.Locale
 @Composable
 fun MobileUbuntuShell(
     activeDistro: String,
+    installedUbuntuApps: List<InstalledUbuntuApp> = emptyList(),
+    openGuiDesktopNonce: Int = 0,
+    onLaunchUbuntuApp: (InstalledUbuntuApp) -> BridgeResult = { BridgeResult.Error("Belum terhubung") },
     onSwitchToDesktop: () -> Unit,
     onRunInTerminal: (String) -> Unit,
     appContent: @Composable (OsAppId) -> Unit,
@@ -77,9 +88,19 @@ fun MobileUbuntuShell(
 ) {
     val scheme = LocalTerminalScheme.current
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     var activeApp by remember { mutableStateOf<OsAppId?>(null) }
     var quickCmd by remember { mutableStateOf("") }
-    val termuxStatus = remember { TermuxBridge.getStatus(context) }
+    var termuxStatus by remember { mutableStateOf(TermuxBridge.getStatus(context)) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                termuxStatus = TermuxBridge.getStatus(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     var currentTimeMs by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
@@ -93,6 +114,12 @@ fun MobileUbuntuShell(
     }
     val dateText = remember(currentTimeMs) {
         SimpleDateFormat("EEEE, d MMM", Locale.forLanguageTag("id-ID")).format(Date(currentTimeMs))
+    }
+
+    LaunchedEffect(openGuiDesktopNonce) {
+        if (openGuiDesktopNonce > 0) {
+            activeApp = OsAppId.GUI_DESKTOP
+        }
     }
 
     BackHandler(enabled = activeApp != null) {
@@ -343,6 +370,68 @@ fun MobileUbuntuShell(
                                     }
                                     repeat(3 - rowApps.size) {
                                         Spacer(Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                        }
+
+                        // Installed Ubuntu APT apps row on Mobile Home
+                        if (installedUbuntuApps.isNotEmpty()) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = "Terpasang di ${activeDistro.replaceFirstChar { it.uppercase() }}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color.White.copy(alpha = 0.85f),
+                                    modifier = Modifier.padding(horizontal = 4.dp)
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    installedUbuntuApps.forEach { pkg ->
+                                        Column(
+                                            modifier = Modifier
+                                                .width(68.dp)
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .clickable {
+                                                    val res = onLaunchUbuntuApp(pkg)
+                                                    if (res is BridgeResult.NeedsSetup || res is BridgeResult.Error) {
+                                                        val msg = when (res) {
+                                                            is BridgeResult.NeedsSetup -> res.message
+                                                            is BridgeResult.Error -> res.message
+                                                            else -> ""
+                                                        }
+                                                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                                    }
+                                                }
+                                                .padding(vertical = 6.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(44.dp)
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .background(Color.Black.copy(alpha = 0.45f)),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = CuratedUbuntuApps.iconFor(pkg),
+                                                    contentDescription = pkg.name,
+                                                    tint = CuratedUbuntuApps.tintFor(pkg),
+                                                    modifier = Modifier.size(22.dp)
+                                                )
+                                            }
+                                            Spacer(Modifier.height(4.dp))
+                                            Text(
+                                                text = pkg.name,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Color.White,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
                                     }
                                 }
                             }

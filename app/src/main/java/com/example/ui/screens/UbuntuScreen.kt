@@ -64,6 +64,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.terminal.BridgeResult
 import com.example.terminal.TermuxBridge
+import com.example.ui.os.InstalledUbuntuApp
 import com.example.ui.os.UbuntuBrandColors
 import com.example.ui.theme.JetBrainsMonoFamily
 
@@ -87,6 +88,7 @@ fun UbuntuScreen(
     onSelectDistro: (String) -> Unit = {},
     onOpenUpdatesTab: () -> Unit,
     onRunInTerminal: (String) -> Unit,
+    onStartTrackedTask: ((label: String, type: String, command: String, pkgMeta: InstalledUbuntuApp?) -> BridgeResult)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -97,6 +99,7 @@ fun UbuntuScreen(
     var showSetupDialog by remember { mutableStateOf(false) }
     var bridgeStatus by remember { mutableStateOf(TermuxBridge.getStatus(context)) }
     var pendingCommand by remember { mutableStateOf<String?>(null) }
+    var pendingTracked by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -108,8 +111,13 @@ fun UbuntuScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    fun dispatchCommand(command: String) {
-        when (val res = TermuxBridge.sendCommand(context, command)) {
+    fun dispatchCommand(command: String, trackedLabel: String? = null, taskType: String = "task") {
+        val res = if (trackedLabel != null && onStartTrackedTask != null) {
+            onStartTrackedTask(trackedLabel, taskType, command, null)
+        } else {
+            TermuxBridge.sendCommand(context, command, background = false, openTermuxAfter = true)
+        }
+        when (res) {
             is BridgeResult.Success -> Toast.makeText(context, res.message, Toast.LENGTH_SHORT).show()
             is BridgeResult.NeedsSetup -> {
                 Toast.makeText(context, res.message, Toast.LENGTH_LONG).show()
@@ -124,10 +132,12 @@ fun UbuntuScreen(
     ) { granted ->
         bridgeStatus = TermuxBridge.getStatus(context)
         val cmd = pendingCommand
+        val tracked = pendingTracked
         pendingCommand = null
+        pendingTracked = null
         if (granted) {
             if (cmd != null) {
-                dispatchCommand(cmd)
+                dispatchCommand(cmd, tracked?.first, tracked?.second ?: "task")
             } else {
                 Toast.makeText(context, "Izin Termux aktif! Perintah siap dikirim otomatis.", Toast.LENGTH_SHORT).show()
             }
@@ -136,19 +146,20 @@ fun UbuntuScreen(
         }
     }
 
-    fun sendToTermux(command: String) {
+    fun sendToTermux(command: String, trackedLabel: String? = null, taskType: String = "task") {
         bridgeStatus = TermuxBridge.getStatus(context)
         if (bridgeStatus.isInstalled && !bridgeStatus.hasRunCommandPermission) {
             pendingCommand = command
+            pendingTracked = trackedLabel?.let { it to taskType }
             permissionLauncher.launch(TermuxBridge.PERMISSION_RUN_COMMAND)
             return
         }
-        dispatchCommand(command)
+        dispatchCommand(command, trackedLabel, taskType)
     }
 
     fun copyText(text: String) {
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        cm?.setPrimaryClip(ClipData.newPlainText("TermKit", text))
+        cm?.setPrimaryClip(ClipData.newPlainText("Ubuntu Mobile", text))
         Toast.makeText(context, "Disalin: $text", Toast.LENGTH_SHORT).show()
     }
 
@@ -328,7 +339,11 @@ fun UbuntuScreen(
                             }
                             OutlinedButton(
                                 onClick = {
-                                    sendToTermux("pkg update -y && pkg install -y proot-distro && proot-distro install ${selected.alias}")
+                                    sendToTermux(
+                                        command = "pkg update -y && pkg install -y proot-distro && proot-distro install ${selected.alias}",
+                                        trackedLabel = "Mengunduh & memasang ${selected.label}…",
+                                        taskType = "install_os"
+                                    )
                                 },
                                 shape = RoundedCornerShape(4.dp),
                                 border = BorderStroke(1.dp, UbuntuBrandColors.Hairline),
@@ -338,7 +353,11 @@ fun UbuntuScreen(
                             }
                             OutlinedButton(
                                 onClick = {
-                                    sendToTermux("proot-distro login ${selected.alias} -- bash -lc '${selected.updateCmd}'")
+                                    sendToTermux(
+                                        command = "proot-distro login ${selected.alias} -- bash -lc '${selected.updateCmd}'",
+                                        trackedLabel = "Memperbarui ${selected.label}…",
+                                        taskType = "update_os"
+                                    )
                                 },
                                 shape = RoundedCornerShape(4.dp),
                                 border = BorderStroke(1.dp, UbuntuBrandColors.Hairline),

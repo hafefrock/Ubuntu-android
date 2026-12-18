@@ -80,6 +80,7 @@ fun UbuntuPowerScreen(
     ubuntuInstalled: Boolean,
     onPowerOn: () -> Unit,
     onMarkInstalled: () -> Unit,
+    onStartInstall: (String) -> BridgeResult,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -91,7 +92,6 @@ fun UbuntuPowerScreen(
     var termuxStatus by remember { mutableStateOf(TermuxBridge.getStatus(context)) }
     var setupNotice by remember { mutableStateOf<String?>(null) }
     var pendingClipboardCmd by remember { mutableStateOf<String?>(null) }
-    var isBooting by remember { mutableStateOf(false) }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -103,8 +103,7 @@ fun UbuntuPowerScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    // Complete one-shot setup command: enables external apps, installs proot-distro + Ubuntu,
-    // adds `desktop` alias, and immediately launches back into this app when finished!
+    // Fallback manual copy command if RUN_COMMAND permission is blocked
     val fullInstallCmd = remember(activeDistro, pkgName) {
         "mkdir -p ~/.termux && " +
             "(grep -q 'allow-external-apps' ~/.termux/termux.properties 2>/dev/null || echo 'allow-external-apps = true' >> ~/.termux/termux.properties) && " +
@@ -123,17 +122,15 @@ fun UbuntuPowerScreen(
     var pendingAction by remember { mutableStateOf<String?>(null) }
 
     val executeInstall: () -> Unit = {
-        isBooting = true
-        when (val res = TermuxBridge.sendCommand(context, fullInstallCmd, background = false)) {
+        when (val res = onStartInstall(activeDistro)) {
             is BridgeResult.Success -> {
                 Toast.makeText(
                     context,
-                    "Memasang $distroLabel di Termux. Desktop akan terbuka otomatis saat selesai.",
+                    "Membuka Termux untuk memasang $distroLabel…",
                     Toast.LENGTH_LONG
                 ).show()
             }
             is BridgeResult.NeedsSetup -> {
-                isBooting = false
                 setupNotice = if (res.needsPermission) {
                     "Izin RUN_COMMAND ditolak. Aktifkan di Pengaturan Aplikasi → Izin, atau salin perintah di bawah ke Termux."
                 } else {
@@ -142,7 +139,6 @@ fun UbuntuPowerScreen(
                 pendingClipboardCmd = fullInstallCmd
             }
             is BridgeResult.Error -> {
-                isBooting = false
                 setupNotice = res.message
                 pendingClipboardCmd = fullInstallCmd
             }
@@ -150,12 +146,9 @@ fun UbuntuPowerScreen(
     }
 
     val executeBoot: () -> Unit = {
-        isBooting = true
         when (val res = TermuxBridge.sendCommand(context, startBootCmd, background = true)) {
             is BridgeResult.Success -> onPowerOn()
             is BridgeResult.NeedsSetup -> {
-                isBooting = false
-                // Still open desktop if Termux blocks background run, with clear tip
                 if (res.needsPermission) {
                     setupNotice = "Izin RUN_COMMAND belum aktif. Aktifkan izin Termux atau tekan Masuk ke Desktop."
                     pendingClipboardCmd = fullInstallCmd
@@ -164,7 +157,6 @@ fun UbuntuPowerScreen(
                 }
             }
             is BridgeResult.Error -> {
-                isBooting = false
                 onPowerOn()
             }
         }
@@ -182,7 +174,7 @@ fun UbuntuPowerScreen(
                 "boot" -> executeBoot()
             }
         } else {
-            setupNotice = "Izin RUN_COMMAND belum diberikan. Aktifkan di Setelan HP → Aplikasi → TermKit → Izin, atau salin perintah sekali ini ke Termux."
+            setupNotice = "Izin RUN_COMMAND belum diberikan. Aktifkan di Setelan HP → Aplikasi → Ubuntu Mobile → Izin, atau salin perintah sekali ini ke Termux."
             pendingClipboardCmd = fullInstallCmd
         }
     }
@@ -330,7 +322,7 @@ fun UbuntuPowerScreen(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
-                        text = if (isBooting && !ubuntuInstalled) "Menghubungkan ke Termux…" else buttonLabel,
+                        text = buttonLabel,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = Color.White,

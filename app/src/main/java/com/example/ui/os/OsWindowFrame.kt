@@ -78,7 +78,7 @@ fun OsWindowFrame(
         border = if (window.isMaximized) null else BorderStroke(1.dp, borderColor)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Sharp Windows 11 Title Bar (48dp touch height for controls)
+            // Classic Windows 11 Mica Title Bar (48dp height for touch accessibility)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -109,13 +109,13 @@ fun OsWindowFrame(
                     text = window.appId.title,
                     fontSize = 12.sp,
                     fontWeight = if (isFocused) FontWeight.Medium else FontWeight.Normal,
-                    color = if (isFocused) Color(0xFFF3F3F3) else Color(0xFFA0A0A0),
+                    color = if (isFocused) Color(0xFFF3F3F3) else Color(0xFF9C9C9C),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
 
-                // Flush-right Windows caption buttons (48x48 touch targets)
+                // Windows 11 style flat caption buttons (48x48 touch targets)
                 Box(
                     modifier = Modifier
                         .size(48.dp)
@@ -126,7 +126,7 @@ fun OsWindowFrame(
                     Icon(
                         imageVector = Icons.Rounded.Minimize,
                         contentDescription = "Perkecil jendela ${window.appId.title}",
-                        tint = Color(0xFFD0D0D0),
+                        tint = if (isFocused) Color(0xFFE0E0E0) else Color(0xFF8C8C8C),
                         modifier = Modifier.size(15.dp)
                     )
                 }
@@ -148,14 +148,14 @@ fun OsWindowFrame(
                         } else {
                             "Perbesar jendela ${window.appId.title}"
                         },
-                        tint = Color(0xFFD0D0D0),
+                        tint = if (isFocused) Color(0xFFE0E0E0) else Color(0xFF8C8C8C),
                         modifier = Modifier.size(13.dp)
                     )
                 }
                 Box(
                     modifier = Modifier
                         .size(48.dp)
-                        .background(if (isFocused) UbuntuBrandColors.CloseRed.copy(alpha = 0.0f) else Color.Transparent)
+                        .background(if (isFocused) UbuntuBrandColors.CloseRed else Color.Transparent)
                         .clickable(onClick = onClose)
                         .testTag("win_close_${window.appId.name.lowercase()}"),
                     contentAlignment = Alignment.Center
@@ -163,8 +163,8 @@ fun OsWindowFrame(
                     Icon(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = "Tutup jendela ${window.appId.title}",
-                        tint = if (isFocused) Color(0xFFF3F3F3) else Color(0xFFA0A0A0),
-                        modifier = Modifier.size(16.dp)
+                        tint = if (isFocused) Color.White else Color(0xFF9C9C9C),
+                        modifier = Modifier.size(15.dp)
                     )
                 }
             }

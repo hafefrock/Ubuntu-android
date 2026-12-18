@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "TermKit"
+rootProject.name = "Ubuntu Mobile"
 
 include(":app")

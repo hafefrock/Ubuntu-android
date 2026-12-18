@@ -28,7 +28,7 @@ sealed class BridgeResult {
 }
 
 /**
- * Connects TermKit directly to an installed official Termux app (com.termux)
+ * Connects Ubuntu Mobile directly to an installed official Termux app (com.termux)
  * and manages HTTPS downloads into the system Downloads directory via DownloadManager.
  */
 object TermuxBridge {
@@ -78,10 +78,19 @@ object TermuxBridge {
         }
     }
 
+    fun buildTrackedCommand(
+        packageName: String,
+        taskId: String,
+        command: String
+    ): String = "$command ; __tk_ec=\$? ; " +
+        "am start -n $packageName/com.example.MainActivity " +
+        "--ez task_done true --es task_id $taskId --ei exit_code \$__tk_ec"
+
     fun sendCommand(
         context: Context,
         command: String,
-        background: Boolean = false
+        background: Boolean = false,
+        openTermuxAfter: Boolean = !background
     ): BridgeResult {
         val status = getStatus(context)
         if (!status.isInstalled) {
@@ -108,7 +117,7 @@ object TermuxBridge {
             putExtra(EXTRA_ARGUMENTS, arrayOf("-lc", command))
             putExtra(EXTRA_WORKDIR, TERMUX_HOME)
             putExtra(EXTRA_BACKGROUND, background)
-            putExtra(EXTRA_SESSION_ACTION, "0")
+            putExtra(EXTRA_SESSION_ACTION, if (background) "3" else "0")
         }
 
         return try {
@@ -120,6 +129,9 @@ object TermuxBridge {
                 } else {
                     throw e
                 }
+            }
+            if (openTermuxAfter) {
+                openTermuxApp(context)
             }
             BridgeResult.Success("Perintah dikirim ke Termux")
         } catch (e: SecurityException) {
@@ -152,13 +164,13 @@ object TermuxBridge {
         val safeName = fileName
             .replace(Regex("[^a-zA-Z0-9._-]"), "_")
             .take(120)
-            .ifBlank { "termkit_download" }
+            .ifBlank { "ubuntu_mobile_download" }
 
         val request = DownloadManager.Request(uri)
             .setTitle(safeName)
             .setDescription(description)
             .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-            .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "TermKit/$safeName")
+            .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "UbuntuMobile/$safeName")
             .setAllowedOverMetered(true)
             .setAllowedOverRoaming(true)
 
@@ -169,6 +181,6 @@ object TermuxBridge {
 
     private fun copyToClipboard(context: Context, text: String) {
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
-        cm.setPrimaryClip(ClipData.newPlainText("TermKit Command", text))
+        cm.setPrimaryClip(ClipData.newPlainText("Ubuntu Mobile Command", text))
     }
 }

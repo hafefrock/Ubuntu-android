@@ -5,6 +5,7 @@ import androidx.compose.material.icons.rounded.Android
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Monitor
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.ui.graphics.Color
@@ -18,6 +19,12 @@ enum class OsAppId(
     val showOnDesktop: Boolean = true,
     val pinnedOnTaskbar: Boolean = true
 ) {
+    GUI_DESKTOP(
+        title = "Layar GUI Ubuntu",
+        shortLabel = "Layar GUI",
+        icon = Icons.Rounded.Monitor,
+        tint = Color(0xFFFF7A45)
+    ),
     FILES(
         title = "File Saya",
         shortLabel = "File",
@@ -67,21 +74,21 @@ data class OsWindowState(
 )
 
 object UbuntuBrandColors {
-    val AubergineDeep = Color(0xFF121417)
-    val AubergineGlass = Color(0xF0202020)
-    val TaskbarGlass = Color(0xE81C1C1C)
-    val SidebarDark = Color(0xFF1A1A1A)
-    val TitleBarFocused = Color(0xFF232323)
-    val TitleBarUnfocused = Color(0xFF1B1B1B)
-    val WindowBody = Color(0xFF1E1E1E)
+    val AubergineDeep = Color(0xFF0F1419)
+    val AubergineGlass = Color(0xEB202020)
+    val TaskbarGlass = Color(0xDE1C1C1C)
+    val SidebarDark = Color(0xFF1D1D1D)
+    val TitleBarFocused = Color(0xFF202020)
+    val TitleBarUnfocused = Color(0xFF191919)
+    val WindowBody = Color(0xFF181818)
     val TerminalBlack = Color(0xFF0C0C0C)
     val Orange = Color(0xFFE95420)
     val WinBlue = Color(0xFF60CDFF)
     val CloseRed = Color(0xFFC42B1C)
-    val WindowBorderInactive = Color(0x33FFFFFF)
-    val WindowBorderFocused = Color(0x55FFFFFF)
-    val Hairline = Color(0x1FFFFFFF)
-    val HoverFill = Color(0x14FFFFFF)
-    val SelectedFill = Color(0x22FFFFFF)
-    val DesktopShadow = Color(0xDD000000)
+    val WindowBorderInactive = Color(0x22FFFFFF)
+    val WindowBorderFocused = Color(0x42FFFFFF)
+    val Hairline = Color(0x1CFFFFFF)
+    val HoverFill = Color(0x18FFFFFF)
+    val SelectedFill = Color(0x2860CDFF)
+    val DesktopShadow = Color(0xE0000000)
 }
