@@ -4,7 +4,7 @@ import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.flowOn
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.apache.commons.compress.compressors.gzip.GzipCompressorInputStream
 import org.apache.commons.compress.compressors.xz.XZCompressorInputStream
@@ -13,7 +13,6 @@ import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
-import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Runs an Ubuntu rootfs directly inside this app's own process tree using a statically
@@ -239,7 +238,3 @@ class ProotRuntime(private val context: Context) {
         activeProcesses.clear()
     }
 }
-
-private fun kotlinx.coroutines.flow.FlowCollector<ProotEvent>.flowOn(
-    dispatcher: kotlinx.coroutines.CoroutineDispatcher
-) = this // placeholder to keep imports tidy; real flowOn is applied via kotlinx.coroutines.flow.flowOn
