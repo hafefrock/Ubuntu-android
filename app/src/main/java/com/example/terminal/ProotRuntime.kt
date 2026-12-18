@@ -19,10 +19,9 @@ import java.net.URL
  * linked `proot` binary, with no dependency on the separate Termux app.
  *
  * Expected layout on disk:
- *  - Native `proot` binary at [context.applicationInfo.nativeLibraryDir]/libproot.so
- *    (built as a static/PIE binary and placed under jniLibs/<abi>/libproot.so so it is
- *    extracted by the system installer and executable from that directory — see
- *    docs/BUILDING_PROOT.md for how to obtain or build it).
+ *  - Native `proot` binary at [context.applicationInfo.nativeLibraryDir]/libproot.so,
+ *    plus its runtime dependency libtalloc.so in the same directory (built/fetched as
+ *    described in docs/BUILDING_PROOT.md and placed under jniLibs/<abi>/).
  *  - Ubuntu rootfs extracted under [context.filesDir]/ubuntu-rootfs/<distro>.
  *
  * This class intentionally does NOT use Intent/RUN_COMMAND, Termux, or `am start`
@@ -42,8 +41,11 @@ class ProotRuntime(private val context: Context) {
     private val rootfsBaseDir: File
         get() = File(context.filesDir, "ubuntu-rootfs")
 
+    private val nativeLibDir: File
+        get() = File(context.applicationInfo.nativeLibraryDir)
+
     private val prootBinary: File
-        get() = File(context.applicationInfo.nativeLibraryDir, "libproot.so")
+        get() = File(nativeLibDir, "libproot.so")
 
     private val activeProcesses = java.util.concurrent.ConcurrentHashMap<String, Process>()
 
@@ -200,7 +202,14 @@ class ProotRuntime(private val context: Context) {
         val pb = ProcessBuilder(args)
             .directory(rootDir)
             .redirectErrorStream(false)
+        // proot is dynamically linked against libtalloc.so, which lives next to it in
+        // nativeLibraryDir. Because we launch it via ProcessBuilder (not
+        // System.loadLibrary), Android's linker won't find it automatically — the
+        // dynamic linker has to be told where to look via LD_LIBRARY_PATH.
+        pb.environment()["LD_LIBRARY_PATH"] = nativeLibDir.absolutePath
         pb.environment()["PROOT_TMP_DIR"] = context.cacheDir.absolutePath
+        pb.environment()["PROOT_LOADER"] = ""
+        pb.environment()["PROOT_LOADER_32"] = ""
 
         val sessionKey = "$distro:${System.nanoTime()}"
         try {
