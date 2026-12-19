@@ -1,16 +1,9 @@
 name: Build Ubuntu Mobile APK (debug)
 
-# CATATAN PEMASANGAN: sama seperti build-proot.yml, file ini perlu dipindah
-# manual ke .github/workflows/build-apk.yml (token integrasi yang menulis
-# repo ini tidak diizinkan menyentuh folder itu langsung). Caranya sama:
-#   mkdir -p .github/workflows
-#   git mv ci/build-apk.yml .github/workflows/build-apk.yml
-#   commit & push (atau edit langsung lewat web GitHub seperti build-proot.yml)
-#
-# Build ini pakai varian DEBUG, ditandatangani dengan debug keystore standar
-# Android (dibuat otomatis oleh job ini kalau belum ada). APK debug bisa
-# langsung dipasang di HP untuk uji coba. Build RELEASE (perlu keystore &
-# password rahasia Anda sendiri) sengaja belum disiapkan di sini.
+# CATATAN PEMASANGAN: file ini perlu dipindah/disalin manual ke
+# .github/workflows/build-apk.yml (token integrasi yang menulis repo ini
+# tidak diizinkan menyentuh folder itu langsung). Kalau sudah ada versi
+# lama di sana, timpa isinya dengan isi file ini.
 
 on:
   workflow_dispatch: {}
@@ -28,14 +21,30 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Pasang platform & build-tools Android yang dibutuhkan
+        # Runner GitHub (ubuntu-latest) sudah punya Android SDK terpasang
+        # di $ANDROID_HOME, lengkap dengan cmdline-tools + sdkmanager.
+        # Kita cari sdkmanager yang sudah ada itu secara langsung, tanpa
+        # memakai action pihak ketiga (android-actions/setup-android)
+        # yang mencoba memasang paket lama 'tools' yang sudah dihapus
+        # dari server Google dan menyebabkan seluruh langkah ini gagal.
         run: |
           set -euo pipefail
-          yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager --install "platform-tools" "platforms;android-37" "build-tools;36.0.0"
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          SDKMANAGER=$(find "$ANDROID_HOME" -type f -name sdkmanager 2>/dev/null | sort -V | tail -n 1)
+          if [ -z "$SDKMANAGER" ]; then
+            echo "sdkmanager tidak ditemukan di ANDROID_HOME, mengunduh cmdline-tools sendiri..." >&2
+            mkdir -p "$ANDROID_HOME/cmdline-tools"
+            curl -fsSL -o /tmp/cmdline-tools.zip \
+              "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip"
+            unzip -q /tmp/cmdline-tools.zip -d "$ANDROID_HOME/cmdline-tools"
+            mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
+            SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          fi
+          echo "Memakai sdkmanager: $SDKMANAGER"
+          echo "SDKMANAGER=$SDKMANAGER" >> "$GITHUB_ENV"
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          "$SDKMANAGER" --install "platform-tools" "platforms;android-37" "build-tools;36.0.0"
 
       - name: Siapkan debug keystore (dibuat otomatis, bukan rahasia)
         run: |
