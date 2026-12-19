@@ -1,0 +1,70 @@
+name: Build Ubuntu Mobile APK (debug)
+
+# CATATAN PEMASANGAN: file ini perlu dipindah/disalin manual ke
+# .github/workflows/build-apk.yml (token integrasi yang menulis repo ini
+# tidak diizinkan menyentuh folder itu langsung). Kalau sudah ada versi
+# lama di sana, timpa isinya dengan isi file ini.
+
+on:
+  workflow_dispatch: {}
+
+jobs:
+  build-debug-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Pasang platform & build-tools Android yang dibutuhkan
+        # Runner GitHub (ubuntu-latest) sudah punya Android SDK terpasang
+        # di $ANDROID_HOME, lengkap dengan cmdline-tools + sdkmanager.
+        # Kita cari sdkmanager yang sudah ada itu secara langsung, tanpa
+        # memakai action pihak ketiga (android-actions/setup-android)
+        # yang mencoba memasang paket lama 'tools' yang sudah dihapus
+        # dari server Google dan menyebabkan seluruh langkah ini gagal.
+        run: |
+          set -euo pipefail
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          SDKMANAGER=$(find "$ANDROID_HOME" -type f -name sdkmanager 2>/dev/null | sort -V | tail -n 1)
+          if [ -z "$SDKMANAGER" ]; then
+            echo "sdkmanager tidak ditemukan di ANDROID_HOME, mengunduh cmdline-tools sendiri..." >&2
+            mkdir -p "$ANDROID_HOME/cmdline-tools"
+            curl -fsSL -o /tmp/cmdline-tools.zip \
+              "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip"
+            unzip -q /tmp/cmdline-tools.zip -d "$ANDROID_HOME/cmdline-tools"
+            mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
+            SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          fi
+          echo "Memakai sdkmanager: $SDKMANAGER"
+          echo "SDKMANAGER=$SDKMANAGER" >> "$GITHUB_ENV"
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          "$SDKMANAGER" --install "platform-tools" "platforms;android-37" "build-tools;36.0.0"
+
+      - name: Siapkan debug keystore (dibuat otomatis, bukan rahasia)
+        run: |
+          set -euo pipefail
+          if [ ! -f debug.keystore ]; then
+            keytool -genkey -v \
+              -keystore debug.keystore \
+              -storepass android -alias androiddebugkey -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Ubuntu Mobile Debug,O=Dev,C=ID"
+          fi
+
+      - name: Build APK debug
+        run: |
+          chmod +x ./gradlew
+          ./gradlew assembleDebug --stacktrace --no-daemon
+
+      - name: Upload APK sebagai artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ubuntu-mobile-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
