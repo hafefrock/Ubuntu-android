@@ -1,0 +1,61 @@
+name: Build Ubuntu Mobile APK (debug)
+
+# CATATAN PEMASANGAN: sama seperti build-proot.yml, file ini perlu dipindah
+# manual ke .github/workflows/build-apk.yml (token integrasi yang menulis
+# repo ini tidak diizinkan menyentuh folder itu langsung). Caranya sama:
+#   mkdir -p .github/workflows
+#   git mv ci/build-apk.yml .github/workflows/build-apk.yml
+#   commit & push (atau edit langsung lewat web GitHub seperti build-proot.yml)
+#
+# Build ini pakai varian DEBUG, ditandatangani dengan debug keystore standar
+# Android (dibuat otomatis oleh job ini kalau belum ada). APK debug bisa
+# langsung dipasang di HP untuk uji coba. Build RELEASE (perlu keystore &
+# password rahasia Anda sendiri) sengaja belum disiapkan di sini.
+
+on:
+  workflow_dispatch: {}
+
+jobs:
+  build-debug-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Pasang platform & build-tools Android yang dibutuhkan
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager --install "platform-tools" "platforms;android-37" "build-tools;36.0.0"
+
+      - name: Siapkan debug keystore (dibuat otomatis, bukan rahasia)
+        run: |
+          set -euo pipefail
+          if [ ! -f debug.keystore ]; then
+            keytool -genkey -v \
+              -keystore debug.keystore \
+              -storepass android -alias androiddebugkey -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Ubuntu Mobile Debug,O=Dev,C=ID"
+          fi
+
+      - name: Build APK debug
+        run: |
+          chmod +x ./gradlew
+          ./gradlew assembleDebug --stacktrace --no-daemon
+
+      - name: Upload APK sebagai artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ubuntu-mobile-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
