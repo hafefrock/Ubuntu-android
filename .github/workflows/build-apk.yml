@@ -23,11 +23,10 @@ jobs:
 
       - name: Pasang platform & build-tools Android yang dibutuhkan
         # Runner GitHub (ubuntu-latest) sudah punya Android SDK terpasang
-        # di $ANDROID_HOME, lengkap dengan cmdline-tools + sdkmanager.
-        # Kita cari sdkmanager yang sudah ada itu secara langsung, tanpa
-        # memakai action pihak ketiga (android-actions/setup-android)
-        # yang mencoba memasang paket lama 'tools' yang sudah dihapus
-        # dari server Google dan menyebabkan seluruh langkah ini gagal.
+        # di $ANDROID_HOME, lengkap dengan cmdline-tools + sdkmanager —
+        # tidak perlu action pihak ketiga. compileSdk 37 masih rilis
+        # preview, jadi nama paketnya butuh akhiran ".0"
+        # (platforms;android-37.0), bukan platforms;android-37 saja.
         run: |
           set -euo pipefail
           echo "ANDROID_HOME=$ANDROID_HOME"
@@ -42,9 +41,8 @@ jobs:
             SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           fi
           echo "Memakai sdkmanager: $SDKMANAGER"
-          echo "SDKMANAGER=$SDKMANAGER" >> "$GITHUB_ENV"
           yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
-          "$SDKMANAGER" --install "platform-tools" "platforms;android-37" "build-tools;36.0.0"
+          "$SDKMANAGER" --install "platform-tools" "platforms;android-37.0" "build-tools;37.0.0"
 
       - name: Siapkan debug keystore (dibuat otomatis, bukan rahasia)
         run: |
@@ -68,3 +66,4 @@ jobs:
           name: ubuntu-mobile-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+          
