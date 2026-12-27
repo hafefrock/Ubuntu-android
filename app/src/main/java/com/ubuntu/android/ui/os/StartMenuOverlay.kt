@@ -330,11 +330,11 @@ fun StartMenuOverlay(
                     StartRecItem(
                         icon = Icons.Rounded.PlayArrow,
                         title = "Masuk Ubuntu",
-                        sub = "Termux Shell",
+                        sub = "Buka Terminal",
                         tag = "start_quick_login",
                         modifier = Modifier.weight(1f)
                     ) {
-                        onRunUbuntuCommand("proot-distro login $activeDistro")
+                        onRunUbuntuCommand("cd ~ && pwd")
                         onDismiss()
                     }
                     StartRecItem(
