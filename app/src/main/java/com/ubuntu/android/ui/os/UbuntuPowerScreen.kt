@@ -1,14 +1,6 @@
 package com.ubuntu.android.ui.os
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -22,32 +14,19 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PowerSettingsNew
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,14 +45,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.ubuntu.android.R
 import com.ubuntu.android.terminal.BridgeResult
-import com.ubuntu.android.terminal.TermuxBridge
-import com.ubuntu.android.ui.theme.JetBrainsMonoFamily
 
+/**
+ * Note (2026-12-27): this screen used to boot into Ubuntu by asking the separate Termux
+ * app to run `proot-distro login`, gated behind Termux's own install/permission status.
+ * That entire flow is gone now that Ubuntu runs directly inside this app's own process via
+ * [com.ubuntu.android.terminal.ProotRuntime]: [onStartInstall] (wired to
+ * TermKitViewModel.startUbuntuInstallTask) does the real install work, and once
+ * [ubuntuInstalled] is true there is nothing left to "boot" — proot runs commands on demand,
+ * so pressing power just opens the desktop.
+ */
 @Composable
 fun UbuntuPowerScreen(
     activeDistro: String,
@@ -84,120 +67,40 @@ fun UbuntuPowerScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-    val pkgName = context.packageName
     val distroLabel = activeDistro.replaceFirstChar { it.uppercase() }
+    var isInstalling by remember { mutableStateOf(false) }
 
-    // Re-check Termux installation status every time user returns to this app
-    var termuxStatus by remember { mutableStateOf(TermuxBridge.getStatus(context)) }
-    var setupNotice by remember { mutableStateOf<String?>(null) }
-    var pendingClipboardCmd by remember { mutableStateOf<String?>(null) }
-
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                termuxStatus = TermuxBridge.getStatus(context)
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-
-    // Fallback manual copy command if RUN_COMMAND permission is blocked
-    val fullInstallCmd = remember(activeDistro, pkgName) {
-        "mkdir -p ~/.termux && " +
-            "(grep -q 'allow-external-apps' ~/.termux/termux.properties 2>/dev/null || echo 'allow-external-apps = true' >> ~/.termux/termux.properties) && " +
-            "termux-reload-settings && " +
-            "pkg update -y && pkg install -y proot-distro && " +
-            "proot-distro install $activeDistro ; " +
-            "(grep -q 'alias ubuntu-ui=' ~/.bashrc 2>/dev/null || echo 'alias ubuntu-ui=\"am start -n $pkgName/com.ubuntu.android.MainActivity --es mode desktop --ez booted true\"' >> ~/.bashrc) && " +
-            "am start -n $pkgName/com.ubuntu.android.MainActivity --es mode desktop --ez booted true"
-    }
-
-    val startBootCmd = remember(activeDistro, pkgName) {
-        "proot-distro login $activeDistro -- bash -lc 'echo Ubuntu siap' ; " +
-            "am start -n $pkgName/com.ubuntu.android.MainActivity --es mode desktop --ez booted true"
-    }
-
-    var pendingAction by remember { mutableStateOf<String?>(null) }
-
-    val executeInstall: () -> Unit = {
-        when (val res = onStartInstall(activeDistro)) {
-            is BridgeResult.Success -> {
-                Toast.makeText(
-                    context,
-                    "Membuka Termux untuk memasang $distroLabel…",
-                    Toast.LENGTH_LONG
-                ).show()
-            }
-            is BridgeResult.NeedsSetup -> {
-                setupNotice = if (res.needsPermission) {
-                    "Izin RUN_COMMAND ditolak. Aktifkan di Pengaturan Aplikasi → Izin, atau salin perintah di bawah ke Termux."
-                } else {
-                    "Perintah pemasangan sudah disalin. Buka Termux lalu tempel & tekan Enter — desktop akan otomatis terbuka saat selesai."
+    val handlePowerTap: () -> Unit = {
+        if (ubuntuInstalled) {
+            onPowerOn()
+        } else if (!isInstalling) {
+            isInstalling = true
+            when (val res = onStartInstall(activeDistro)) {
+                is BridgeResult.Success -> {
+                    Toast.makeText(context, res.message, Toast.LENGTH_LONG).show()
                 }
-                pendingClipboardCmd = fullInstallCmd
-            }
-            is BridgeResult.Error -> {
-                setupNotice = res.message
-                pendingClipboardCmd = fullInstallCmd
-            }
-        }
-    }
-
-    val executeBoot: () -> Unit = {
-        when (val res = TermuxBridge.sendCommand(context, startBootCmd, background = true)) {
-            is BridgeResult.Success -> onPowerOn()
-            is BridgeResult.NeedsSetup -> {
-                if (res.needsPermission) {
-                    setupNotice = "Izin RUN_COMMAND belum aktif. Aktifkan izin Termux atau tekan Masuk ke Desktop."
-                    pendingClipboardCmd = fullInstallCmd
-                } else {
-                    onPowerOn()
+                is BridgeResult.Error -> {
+                    isInstalling = false
+                    Toast.makeText(context, res.message, Toast.LENGTH_LONG).show()
+                }
+                is BridgeResult.NeedsSetup -> {
+                    isInstalling = false
+                    Toast.makeText(context, res.message, Toast.LENGTH_LONG).show()
                 }
             }
-            is BridgeResult.Error -> {
-                onPowerOn()
-            }
         }
     }
 
-    val permissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        termuxStatus = TermuxBridge.getStatus(context)
-        val action = pendingAction
-        pendingAction = null
-        if (granted) {
-            when (action) {
-                "install" -> executeInstall()
-                "boot" -> executeBoot()
-            }
-        } else {
-            setupNotice = "Izin RUN_COMMAND belum diberikan. Aktifkan di Setelan HP → Aplikasi → Ubuntu Mobile → Izin, atau salin perintah sekali ini ke Termux."
-            pendingClipboardCmd = fullInstallCmd
-        }
-    }
-
-    val ringColor = when {
-        !termuxStatus.isInstalled -> Color(0xFFFCE100)
-        !termuxStatus.hasRunCommandPermission -> Color(0xFFFCE100)
-        ubuntuInstalled -> Color(0xFF6CCB5F)
-        else -> UbuntuBrandColors.Orange
-    }
-
+    val ringColor = if (ubuntuInstalled) Color(0xFF6CCB5F) else UbuntuBrandColors.Orange
     val buttonLabel = when {
-        !termuxStatus.isInstalled -> "Pasang Termux"
-        !termuxStatus.hasRunCommandPermission -> "Izinkan & Hubungkan"
         ubuntuInstalled -> "Nyalakan $distroLabel"
+        isInstalling -> "Memasang $distroLabel…"
         else -> "Pasang & Nyalakan $distroLabel"
     }
-
     val statusSubtitle = when {
-        !termuxStatus.isInstalled -> "Termux belum terpasang di perangkat ini"
-        !termuxStatus.hasRunCommandPermission -> "Termux terdeteksi • Ketuk untuk memberi izin kirim perintah otomatis"
-        ubuntuInstalled -> "Termux terhubung • Siap masuk desktop"
-        else -> "Termux terhubung • Ketuk untuk memasang proot-distro & $distroLabel"
+        ubuntuInstalled -> "Terpasang mandiri di aplikasi • Siap masuk desktop"
+        isInstalling -> "Mengunduh & mengekstrak rootfs, lihat progres di atas layar"
+        else -> "Ketuk untuk mengunduh & memasang $distroLabel langsung di dalam aplikasi"
     }
 
     val pulseTransition = rememberInfiniteTransition(label = "power_pulse")
@@ -210,28 +113,6 @@ fun UbuntuPowerScreen(
         ),
         label = "pulse_scale"
     )
-
-    val handlePowerTap: () -> Unit = {
-        setupNotice = null
-        pendingClipboardCmd = null
-        termuxStatus = TermuxBridge.getStatus(context)
-
-        when {
-            !termuxStatus.isInstalled -> {
-                val intent = Intent(
-                    Intent.ACTION_VIEW,
-                    Uri.parse("https://github.com/termux/termux-app/releases/latest")
-                )
-                context.startActivity(intent)
-            }
-            !termuxStatus.hasRunCommandPermission -> {
-                pendingAction = if (ubuntuInstalled) "boot" else "install"
-                permissionLauncher.launch(TermuxBridge.PERMISSION_RUN_COMMAND)
-            }
-            !ubuntuInstalled -> executeInstall()
-            else -> executeBoot()
-        }
-    }
 
     Box(modifier = modifier.fillMaxSize().background(UbuntuBrandColors.AubergineDeep)) {
         Image(
@@ -262,7 +143,6 @@ fun UbuntuPowerScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // Top subtle brand
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -282,13 +162,11 @@ fun UbuntuPowerScreen(
                 )
             }
 
-            // Center glowing PC Power Button
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    // Ambient breathing ring
                     Box(
                         modifier = Modifier
                             .size(134.dp)
@@ -335,71 +213,8 @@ fun UbuntuPowerScreen(
                         textAlign = TextAlign.Center
                     )
                 }
-
-                // Inline helper shown only if Termux permission/manual paste is needed
-                AnimatedVisibility(visible = setupNotice != null) {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = UbuntuBrandColors.AubergineGlass,
-                        border = BorderStroke(1.dp, UbuntuBrandColors.WindowBorderInactive),
-                        modifier = Modifier.widthIn(max = 460.dp).fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Text(
-                                text = setupNotice.orEmpty(),
-                                fontSize = 11.sp,
-                                color = Color(0xFFE0E0E0),
-                                lineHeight = 16.sp
-                            )
-                            pendingClipboardCmd?.let { cmd ->
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Button(
-                                        onClick = {
-                                            copyToClipboard(context, cmd)
-                                            val open = TermuxBridge.openTermuxApp(context)
-                                            if (open is BridgeResult.Error) {
-                                                Toast.makeText(context, open.message, Toast.LENGTH_SHORT).show()
-                                            }
-                                        },
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = UbuntuBrandColors.Orange,
-                                            contentColor = Color.White
-                                        ),
-                                        shape = RoundedCornerShape(4.dp),
-                                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                                    ) {
-                                        Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text("Salin & Buka Termux", fontSize = 11.sp)
-                                    }
-                                    OutlinedButton(
-                                        onClick = {
-                                            copyToClipboard(context, cmd)
-                                            Toast.makeText(context, "Perintah disalin", Toast.LENGTH_SHORT).show()
-                                        },
-                                        shape = RoundedCornerShape(4.dp),
-                                        border = BorderStroke(1.dp, UbuntuBrandColors.Hairline),
-                                        modifier = Modifier.heightIn(min = 48.dp)
-                                    ) {
-                                        Icon(Icons.Outlined.ContentCopy, contentDescription = null, tint = Color(0xFFDCDCDC), modifier = Modifier.size(15.dp))
-                                    }
-                                }
-                            }
-                            Text(
-                                text = "Otomatis terbuka kembali setelah selesai",
-                                fontFamily = JetBrainsMonoFamily,
-                                fontSize = 10.sp,
-                                color = Color(0xFF9C9C9C)
-                            )
-                        }
-                    }
-                }
             }
 
-            // Subtle skip action to enter the desktop directly (useful in preview or offline)
             Row(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -414,13 +229,14 @@ fun UbuntuPowerScreen(
                         color = Color(0xFFB5B5B5)
                     )
                 }
-                if (termuxStatus.isInstalled && !ubuntuInstalled) {
+                if (!ubuntuInstalled) {
                     Text(text = "•", color = Color(0xFF555555))
                     TextButton(
                         onClick = {
                             onMarkInstalled()
                             onPowerOn()
-                        }
+                        },
+                        modifier = Modifier.testTag("power_already_installed_btn")
                     ) {
                         Text(
                             text = "Sudah Terpasang",
@@ -432,9 +248,4 @@ fun UbuntuPowerScreen(
             }
         }
     }
-}
-
-private fun copyToClipboard(context: Context, text: String) {
-    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
-    cm.setPrimaryClip(ClipData.newPlainText("Ubuntu Setup", text))
 }
