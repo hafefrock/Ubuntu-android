@@ -260,7 +260,8 @@ private fun UbuntuOsRootApp(viewModel: TermKitViewModel) {
                     context.startActivity(intent)
                 },
                 onRunInTerminal = viewModel::submitCommand,
-                onStartTrackedTask = viewModel::startTrackedTermuxTask
+                onStartTrackedTask = viewModel::startTrackedTermuxTask,
+                onStartInstall = viewModel::startUbuntuInstallTask
             )
 
             OsAppId.SETTINGS -> SettingsScreen(
