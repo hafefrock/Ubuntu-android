@@ -52,11 +52,11 @@ class ShellEngine(
                 """
                 # Ubuntu Workspace
 
-                Selamat datang di ruang kerja lokal Ubuntu Desktop.
+                Selamat datang di ruang kerja lokal shell ini.
                 Perintah populer:
-                  ubuntu              Masuk sesi Ubuntu di Termux
-                  ubuntu-update       Jalankan apt update & upgrade di Ubuntu
-                  apt install <nama>  Pasang paket Ubuntu via jembatan Termux
+                  ubuntu              Info cara masuk ke shell Ubuntu (toggle mode Ubuntu)
+                  ubuntu-update       Info cara menjalankan apt update & upgrade di Ubuntu
+                  apt install <nama>  Pasang paket Ubuntu saat mode Ubuntu aktif
                   ls / cd / cat       Navigasi file ruang kerja lokal
                   help                Daftar lengkap perintah bawaan
                 """.trimIndent() + "\n"
@@ -97,10 +97,10 @@ class ShellEngine(
     }
 
     fun welcomeBanner(settings: TerminalSettings): List<Pair<String, TerminalLineKind>> = listOf(
-        "\u001B[1;33mUbuntu Desktop Shell\u001B[0m \u001B[90m• via Termux Bridge\u001B[0m" to TerminalLineKind.BANNER,
+        "\u001B[1;33mUbuntu Desktop Shell\u001B[0m \u001B[90m• proot mandiri, tanpa Termux\u001B[0m" to TerminalLineKind.BANNER,
         "\u001B[90m────────────────────────────────────────────────────────────\u001B[0m" to TerminalLineKind.BANNER,
         "Distro aktif : \u001B[36m${settings.activeDistro}\u001B[0m" to TerminalLineKind.BANNER,
-        "Mode saat ini: \u001B[1;32m${if (settings.sendTerminalToUbuntu) "Kirim ke Ubuntu (Termux)" else "Shell Lokal"}\u001B[0m" to TerminalLineKind.BANNER,
+        "Mode saat ini: \u001B[1;32m${if (settings.sendTerminalToUbuntu) "Kirim ke Ubuntu (mandiri)" else "Shell Lokal"}\u001B[0m" to TerminalLineKind.BANNER,
         "Ketik perintah seperti \u001B[1;33mapt update\u001B[0m, \u001B[36mhtop\u001B[0m, atau \u001B[1;37mhelp\u001B[0m." to TerminalLineKind.BANNER
     )
 
@@ -162,20 +162,29 @@ class ShellEngine(
                 emit(session.envVars["USER"] ?: "ubuntu", TerminalLineKind.STDOUT)
                 ShellExecutionResult(exitCode = 0)
             }
-            "termux-info" -> {
-                emitTermuxInfo(settings, emit)
+            "termux-info", "sysinfo" -> {
+                emitSystemInfo(settings, emit)
                 ShellExecutionResult(exitCode = 0)
             }
-            "termux-update", "termux-check" -> handleTermuxUpdateCheck(emit)
-            "termux-bridge" -> handleTermuxBridgeStatus(emit)
-            "termux-run" -> handleTermuxRun(args, emit)
-            "termux-upgrade" -> handleTermuxRun(listOf("pkg update && pkg upgrade -y"), emit)
-            "ubuntu" -> handleTermuxRun(listOf("proot-distro login ubuntu"), emit)
-            "ubuntu-install" -> handleTermuxRun(listOf("pkg update -y && pkg install -y proot-distro && proot-distro install ubuntu"), emit)
-            "ubuntu-update" -> handleTermuxRun(listOf("proot-distro login ubuntu -- sh -c 'apt update && apt upgrade -y'"), emit)
+            "termux-update", "termux-check" -> handleReleaseCheck(emit)
+            "ubuntu" -> {
+                emit("Shell ini (mode Lokal) tidak langsung masuk ke Ubuntu.", TerminalLineKind.SYSTEM)
+                emit("Ketuk pil mode \u001B[1;32mUbuntu/Lokal\u001B[0m di pojok atas Terminal, lalu ketik perintah apa pun — itu akan jalan langsung di dalam Ubuntu lewat proot.", TerminalLineKind.STDOUT)
+                ShellExecutionResult(exitCode = 0)
+            }
+            "ubuntu-install" -> {
+                emit("Pasang Ubuntu dari layar \u001B[1;32mPower\u001B[0m (ikon daya), bukan dari terminal.", TerminalLineKind.SYSTEM)
+                emit("Prosesnya mengunduh & mengekstrak rootfs langsung di dalam aplikasi — tidak perlu aplikasi lain.", TerminalLineKind.STDOUT)
+                ShellExecutionResult(exitCode = 0)
+            }
+            "ubuntu-update" -> {
+                emit("Aktifkan dulu mode \u001B[1;32mUbuntu\u001B[0m di Terminal, lalu jalankan:", TerminalLineKind.SYSTEM)
+                emit("  apt update && apt upgrade -y", TerminalLineKind.STDOUT)
+                ShellExecutionResult(exitCode = 0)
+            }
             "distro" -> {
-                val target = args.firstOrNull()?.takeIf { it.isNotBlank() } ?: "ubuntu"
-                handleTermuxRun(listOf("proot-distro login $target"), emit)
+                emit("Pilih & kelola distro dari layar \u001B[1;32mKoneksi\u001B[0m (saat ini hanya Ubuntu yang bisa dipasang & dijalankan mandiri).", TerminalLineKind.SYSTEM)
+                ShellExecutionResult(exitCode = 0)
             }
             "pkg", "apt", "apt-get" -> handlePkgCommand(args, settings, emit)
             "curl" -> handleCurlCommand(args, emit)
@@ -431,7 +440,7 @@ class ShellEngine(
                     TerminalLineKind.SUCCESS
                 )
                 emit(
-                    "\u001B[90mInfo: Untuk menjalankan biner asli paket di perangkat, gunakan aplikasi Termux resmi (Android melarang eksekusi biner unduhan di dalam sandbox).\u001B[0m",
+                    "\u001B[90mInfo: untuk benar-benar memasang paket ke dalam Ubuntu, aktifkan mode Ubuntu di Terminal lalu jalankan 'apt install ${pkg.name}'.\u001B[0m",
                     TerminalLineKind.SYSTEM
                 )
                 ShellExecutionResult(exitCode = 0)
@@ -490,7 +499,7 @@ class ShellEngine(
         }
     }
 
-    private suspend fun handleTermuxUpdateCheck(
+    private suspend fun handleReleaseCheck(
         emit: (String, TerminalLineKind) -> Unit
     ): ShellExecutionResult {
         emit("\u001B[1;36m[*] Memeriksa rilis terbaru termux/termux-app di GitHub...\u001B[0m", TerminalLineKind.SYSTEM)
@@ -544,7 +553,7 @@ class ShellEngine(
         }
     }
 
-    private suspend fun emitTermuxInfo(
+    private suspend fun emitSystemInfo(
         settings: TerminalSettings,
         emit: (String, TerminalLineKind) -> Unit
     ) {
@@ -571,59 +580,13 @@ class ShellEngine(
         emit("HOME            : ${homeDir.absolutePath}", TerminalLineKind.STDOUT)
     }
 
-    private fun handleTermuxBridgeStatus(emit: (String, TerminalLineKind) -> Unit): ShellExecutionResult {
-        val status = TermuxBridge.getStatus(context)
-        emit("\u001B[1;32mStatus Termux Bridge\u001B[0m", TerminalLineKind.BANNER)
-        emit(
-            "Aplikasi Termux : ${if (status.isInstalled) "\u001B[32mTerpasang\u001B[0m (${status.versionName ?: "-"})" else "\u001B[33mBelum terpasang\u001B[0m"}",
-            TerminalLineKind.STDOUT
-        )
-        emit(
-            "Izin RUN_COMMAND: ${if (status.hasRunCommandPermission) "\u001B[32mAktif\u001B[0m" else "\u001B[33mBelum aktif\u001B[0m"}",
-            TerminalLineKind.STDOUT
-        )
-        if (status.isInstalled) {
-            emit("Gunakan \u001B[36mtermux-run <perintah>\u001B[0m untuk menjalankan perintah di Termux asli.", TerminalLineKind.SYSTEM)
-            emit("Contoh: \u001B[1;32mtermux-upgrade\u001B[0m → kirim 'pkg update && pkg upgrade -y'", TerminalLineKind.STDOUT)
-        } else {
-            emit("Buka tab \u001B[36mUpdate\u001B[0m untuk mengunduh APK resmi Termux langsung ke Downloads.", TerminalLineKind.SYSTEM)
-        }
-        return ShellExecutionResult(exitCode = 0)
-    }
-
-    private fun handleTermuxRun(
-        args: List<String>,
-        emit: (String, TerminalLineKind) -> Unit
-    ): ShellExecutionResult {
-        val cmd = args.joinToString(" ").trim()
-        if (cmd.isBlank()) {
-            emit("Penggunaan: termux-run <perintah_termux>", TerminalLineKind.WARNING)
-            return ShellExecutionResult(exitCode = 1)
-        }
-        return when (val res = TermuxBridge.sendCommand(context, cmd)) {
-            is BridgeResult.Success -> {
-                emit("\u001B[1;32m[✓] ${res.message}\u001B[0m", TerminalLineKind.SUCCESS)
-                ShellExecutionResult(exitCode = 0)
-            }
-            is BridgeResult.NeedsSetup -> {
-                emit("\u001B[33m[!] ${res.message}\u001B[0m", TerminalLineKind.WARNING)
-                ShellExecutionResult(exitCode = 1)
-            }
-            is BridgeResult.Error -> {
-                emit("E: ${res.message}", TerminalLineKind.STDERR)
-                ShellExecutionResult(exitCode = 1)
-            }
-        }
-    }
-
     private fun emitHelp(emit: (String, TerminalLineKind) -> Unit) {
         emit("\u001B[1;33mDaftar Perintah Ubuntu Shell\u001B[0m", TerminalLineKind.BANNER)
         val lines = listOf(
-            "ubuntu / distro <nama>  " to "Masuk Ubuntu/Linux di Termux",
-            "ubuntu-install          " to "Pasang proot-distro + Ubuntu di Termux",
-            "ubuntu-update           " to "Jalankan apt update & upgrade di Ubuntu",
-            "termux-bridge           " to "Cek status koneksi Termux asli",
-            "termux-run <perintah>   " to "Kirim perintah langsung ke Termux",
+            "ubuntu / distro         " to "Info cara masuk ke Ubuntu (toggle mode di Terminal)",
+            "ubuntu-install          " to "Info cara memasang Ubuntu (layar Power)",
+            "ubuntu-update           " to "Info perintah apt update & upgrade di Ubuntu",
+            "sysinfo / termux-info   " to "Info sistem HP & aplikasi",
             "cd / pwd / ls / cat     " to "Navigasi & baca file ruang kerja lokal",
             "export / unset / env    " to "Kelola variabel lingkungan sesi",
             "alias / history / clear " to "Alias, riwayat, & bersihkan layar"
@@ -631,7 +594,7 @@ class ShellEngine(
         lines.forEach { (cmd, desc) ->
             emit("  \u001B[36m$cmd\u001B[0m$desc", TerminalLineKind.STDOUT)
         }
-        emit("\u001B[90mDalam mode Ubuntu, perintah lain langsung dikirim ke ${"$"}distro melalui Termux.\u001B[0m", TerminalLineKind.SYSTEM)
+        emit("\u001B[90mAktifkan mode Ubuntu di Terminal untuk menjalankan perintah langsung di dalam distro lewat proot.\u001B[0m", TerminalLineKind.SYSTEM)
     }
 
     private fun runSystemShell(
