@@ -60,13 +60,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ubuntu.android.data.local.TerminalSettings
 import com.ubuntu.android.terminal.BridgeResult
-import com.ubuntu.android.terminal.TermuxBridge
 import com.ubuntu.android.ui.os.CuratedUbuntuApps
 import com.ubuntu.android.ui.os.InstalledUbuntuApp
 import com.ubuntu.android.ui.os.UbuntuAppEntry
 import com.ubuntu.android.ui.os.UbuntuBrandColors
 import com.ubuntu.android.ui.theme.JetBrainsMonoFamily
 
+/**
+ * Note (2026-12-29): installing/removing/launching an app used to fall back to the separate
+ * Termux app (`proot-distro login $distro -- sh -c '...'`) whenever the ViewModel callbacks
+ * were missing. In practice MainActivity always supplies them now that everything runs
+ * through this app's own [com.ubuntu.android.terminal.ProotRuntime], so those fallbacks are
+ * gone — if a callback is somehow missing, this screen just reports the error instead of
+ * reaching for an app that no longer exists in this architecture.
+ */
 @Composable
 fun UbuntuSoftwareScreen(
     settings: TerminalSettings,
@@ -76,7 +83,6 @@ fun UbuntuSoftwareScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val distro = settings.activeDistro.ifBlank { "ubuntu" }
     val installedApps = settings.installedUbuntuApps
     val installedIds = remember(installedApps) { installedApps.map { it.id }.toSet() }
     val categories = remember(installedApps.size) {
@@ -110,37 +116,33 @@ fun UbuntuSoftwareScreen(
 
     val showCustomInstalled = selectedCategory == "Semua" || selectedCategory.startsWith("Terpasang")
 
+    fun showResult(res: BridgeResult) {
+        val msg = when (res) {
+            is BridgeResult.Success -> res.message
+            is BridgeResult.NeedsSetup -> res.message
+            is BridgeResult.Error -> res.message
+        }
+        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+    }
+
     fun sendDistroCmd(
         innerCmd: String,
-        trackedLabel: String? = null,
+        trackedLabel: String,
         taskType: String = "install_pkg",
         pkgMeta: InstalledUbuntuApp? = null
     ) {
-        val safeInner = innerCmd.replace("'", "'\"'\"'")
-        val wrapped = "proot-distro login $distro -- sh -c '$safeInner'"
-        val res = if (trackedLabel != null && onStartTrackedTask != null) {
-            onStartTrackedTask(trackedLabel, taskType, wrapped, pkgMeta)
-        } else {
-            TermuxBridge.sendCommand(context, wrapped, background = false, openTermuxAfter = true)
+        if (onStartTrackedTask == null) {
+            Toast.makeText(context, "Belum terhubung ke runtime Ubuntu.", Toast.LENGTH_SHORT).show()
+            return
         }
-        when (res) {
-            is BridgeResult.Success -> Toast.makeText(context, res.message, Toast.LENGTH_SHORT).show()
-            is BridgeResult.NeedsSetup -> Toast.makeText(context, res.message, Toast.LENGTH_LONG).show()
-            is BridgeResult.Error -> Toast.makeText(context, res.message, Toast.LENGTH_SHORT).show()
-        }
+        showResult(onStartTrackedTask(trackedLabel, taskType, innerCmd, pkgMeta))
     }
 
     fun launchApp(app: InstalledUbuntuApp) {
-        val res = onLaunchUbuntuApp?.invoke(app) ?: TermuxBridge.sendCommand(
-            context,
-            "proot-distro login $distro -- sh -c '${app.launchCommand}'",
-            background = false,
-            openTermuxAfter = true
-        )
-        if (res is BridgeResult.NeedsSetup) {
-            Toast.makeText(context, res.message, Toast.LENGTH_LONG).show()
-        } else if (res is BridgeResult.Error) {
-            Toast.makeText(context, res.message, Toast.LENGTH_SHORT).show()
+        val res = onLaunchUbuntuApp?.invoke(app)
+            ?: BridgeResult.Error("Belum terhubung ke runtime Ubuntu.")
+        if (res is BridgeResult.NeedsSetup || res is BridgeResult.Error) {
+            showResult(res)
         }
     }
 
@@ -255,18 +257,13 @@ fun UbuntuSoftwareScreen(
                     if (onSyncInstalledApps != null) {
                         IconButton(
                             onClick = {
-                                val res = onSyncInstalledApps()
-                                when (res) {
-                                    is BridgeResult.Success -> Toast.makeText(context, "Memeriksa paket terpasang di Termux…", Toast.LENGTH_SHORT).show()
-                                    is BridgeResult.NeedsSetup -> Toast.makeText(context, res.message, Toast.LENGTH_LONG).show()
-                                    is BridgeResult.Error -> Toast.makeText(context, res.message, Toast.LENGTH_SHORT).show()
-                                }
+                                showResult(onSyncInstalledApps())
                             },
                             modifier = Modifier.testTag("sync_ubuntu_apps_btn")
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Sync,
-                                contentDescription = "Sinkronkan paket terpasang dari Termux",
+                                contentDescription = "Sinkronkan paket terpasang",
                                 tint = UbuntuBrandColors.Orange,
                                 modifier = Modifier.size(20.dp)
                             )
