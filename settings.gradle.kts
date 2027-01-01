@@ -25,3 +25,4 @@ dependencyResolutionManagement {
 rootProject.name = "Ubuntu Mobile"
 
 include(":app")
+include(":libtermux-x11")
