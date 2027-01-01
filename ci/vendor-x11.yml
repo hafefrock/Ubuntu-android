@@ -1,0 +1,70 @@
+name: Vendor libtermux-x11 (embedded Termux:X11 engine)
+
+# Menyalin modul "libtermux-x11" (Thegsmwork/libtermux-x11) ke dalam repo ini
+# sebagai modul Gradle terpisah (:libtermux-x11). Modul itu berisi biner
+# libXlorie.so (mesin X server asli Termux:X11) yang sudah diekstrak resmi
+# dari APK nightly mereka, plus kode Java/Kotlin (LorieView, MainActivity,
+# CmdEntryPoint, dst) untuk menjalankannya tertanam di proses app sendiri
+# (bukan app Termux:X11 terpisah).
+#
+# Dijalankan di server GitHub (internet penuh, bisa tangani file biner)
+# karena lingkungan kerja asisten AI tidak bisa menulis file biner ke GitHub.
+#
+# CATATAN PEMASANGAN: sama seperti workflow lain, file ini perlu dipindah
+# manual ke .github/workflows/vendor-x11.yml (lihat build-proot.yml untuk
+# caranya).
+
+on:
+  workflow_dispatch: {}
+
+jobs:
+  vendor-libtermux-x11:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo ini
+        uses: actions/checkout@v4
+
+      - name: Clone Thegsmwork/libtermux-x11
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/Thegsmwork/libtermux-x11.git /tmp/libtermux-x11
+
+      - name: Salin modul ke app/libtermux-x11 (tanpa source cpp, tidak dipakai saat buildNative=false)
+        run: |
+          set -euo pipefail
+          DEST="libtermux-x11"
+          rm -rf "$DEST"
+          mkdir -p "$DEST"
+
+          cp /tmp/libtermux-x11/build.gradle "$DEST/build.gradle"
+          cp /tmp/libtermux-x11/proguard-rules.pro "$DEST/proguard-rules.pro" 2>/dev/null || true
+          cp /tmp/libtermux-x11/README.md "$DEST/README.md"
+          cp /tmp/libtermux-x11/LICENSE "$DEST/LICENSE"
+          cp -r /tmp/libtermux-x11/compile-stubs "$DEST/compile-stubs"
+
+          mkdir -p "$DEST/src/main"
+          cp /tmp/libtermux-x11/src/main/AndroidManifest.xml "$DEST/src/main/AndroidManifest.xml"
+          cp -r /tmp/libtermux-x11/src/main/java "$DEST/src/main/java"
+          cp -r /tmp/libtermux-x11/src/main/aidl "$DEST/src/main/aidl"
+          cp -r /tmp/libtermux-x11/src/main/res "$DEST/src/main/res"
+          cp -r /tmp/libtermux-x11/src/main/assets "$DEST/src/main/assets"
+          cp -r /tmp/libtermux-x11/src/main/templates "$DEST/src/main/templates"
+          cp -r /tmp/libtermux-x11/src/main/jniLibs "$DEST/src/main/jniLibs"
+          # src/main/cpp (sumber Xorg asli) SENGAJA tidak disalin: build default
+          # memakai binari jniLibs yang sudah dipin, tidak perlu kompilasi ulang.
+
+          echo "=== Isi akhir $DEST (ringkas) ==="
+          find "$DEST" -maxdepth 3 | sort
+
+      - name: Commit & push
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add libtermux-x11
+          if git diff --cached --quiet; then
+            echo "Tidak ada perubahan."
+            exit 0
+          fi
+          git commit -m "vendor: tambah modul libtermux-x11 (mesin Termux:X11 tertanam, dari Thegsmwork/libtermux-x11)"
+          git push origin HEAD:${{ github.ref_name }}
