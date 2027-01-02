@@ -130,6 +130,10 @@ dependencies {
   // implementation(libs.play.services.location)
   implementation(libs.retrofit)
   implementation(libs.commons.compress)
+  // Mesin Termux:X11 tertanam (vendored dari Thegsmwork/libtermux-x11 lewat
+  // workflow ci/vendor-x11.yml). Menyediakan com.termux.x11.MainActivity
+  // (proses :x11) yang dipanggil GuiDesktopWindow sebagai pengganti WebView+noVNC.
+  implementation(project(":libtermux-x11"))
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)
   testImplementation(libs.androidx.junit)
